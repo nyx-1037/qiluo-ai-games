@@ -1,0 +1,22 @@
+# 构建产物（后端各模块 target / 前端 dist 与依赖）
+target/
+dist/
+node_modules/
+logs/
+
+# IDE / 编辑器噪声
+.idea/
+*.iml
+*.iws
+*.ipr
+
+# 系统文件
+.DS_Store
+Thumbs.db
+
+# 日志文件
+*.log
+
+# 本地环境覆盖（不入库）
+*.local
+application-local.yml

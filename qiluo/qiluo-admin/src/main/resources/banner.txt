@@ -1,0 +1,19 @@
+Application Version: ${qiluo.version}
+Spring Boot Version: ${spring-boot.version}
+
+${AnsiStyle.BOLD}${AnsiColor.BLUE}
+
+   /\        /\          *      .
+  /  \      /  \    +         *
+    (o)_(o)      .   *
+     (___)    +
+
+  ____    _    |
+ / __ \   (_)  |       _   _     ___
+| |  | |   |   |     | | | |   /   \
+| |  | |   |   |     | | | |  |     |
+ \___/ |   |   |     | |_| |  |     |
+     \_|  /_/  |_____  \___/   \___/
+
+${AnsiColor.CYAN}:: QiLuo Admin :: v${qiluo.version} | Spring Boot ${spring-boot.version}
+${AnsiStyle.NORMAL}${AnsiColor.DEFAULT}

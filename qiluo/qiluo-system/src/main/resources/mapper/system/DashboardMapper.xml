@@ -1,0 +1,41 @@
+<?xml version="1.0" encoding="UTF-8" ?>
+<!DOCTYPE mapper
+PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN"
+"http://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.qiluo.system.mapper.DashboardMapper">
+
+	<select id="selectLoginTrend" resultType="java.util.HashMap">
+		select DATE_FORMAT(login_time, '%Y-%m-%d') as `date`, count(1) as `count`
+		from sys_logininfor
+		where status = '0' and login_time >= DATE_SUB(CURDATE(), INTERVAL #{daysBack} DAY)
+		group by DATE_FORMAT(login_time, '%Y-%m-%d')
+		order by `date`
+	</select>
+
+	<select id="selectOperTypeDist" resultType="java.util.HashMap">
+		select business_type as businessType, count(1) as `value`
+		from sys_oper_log
+		where oper_time >= DATE_SUB(NOW(), INTERVAL 30 DAY)
+		group by business_type
+		order by business_type
+	</select>
+
+	<select id="selectFileStats" resultType="java.util.HashMap">
+		select file_type as fileType, count(1) as `count`, sum(file_size) as totalSize
+		from sys_file
+		group by file_type
+	</select>
+
+	<select id="selectUserCount" resultType="int">
+		select count(1) from sys_user where del_flag = '0'
+	</select>
+
+	<select id="selectRoleCount" resultType="int">
+		select count(1) from sys_role where del_flag = '0'
+	</select>
+
+	<select id="selectNoticeCount" resultType="int">
+		select count(1) from sys_notice
+	</select>
+
+</mapper>

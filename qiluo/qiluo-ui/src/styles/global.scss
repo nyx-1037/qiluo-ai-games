@@ -1,0 +1,150 @@
+// 七洛管理系统全局样式
+// 设计令牌来源：GoogleDesignForQiLuo（css.json / colors_and_type.css）
+// 层次靠边框 + 色块，扁平零阴影；圆角统一 8px；控件紧凑 32px
+
+:root {
+  --ql-radius: 8px;
+  --ql-control-height: 32px;
+
+  // light
+  --ql-primary: #4285f4;
+  --ql-primary-hover: #1a73e8;
+  // hero 渐变（蓝白，供页面 hero 区消费）
+  --ql-hero-from: #dbeafe;
+  --ql-hero-to: #4285f4;
+  --ql-accent: #dbeafe;
+  --ql-accent-foreground: #003e8f;
+  --ql-bg: #ffffff;
+  --ql-bg-body: #f9f9fa;
+  --ql-bg-muted: #eff1f4;
+  --ql-border: #ebebeb;
+  --ql-text: #0e1115;
+  --ql-text-secondary: #333942;
+  --ql-text-muted: #7f8d9f;
+  --ql-danger: #ef4444;
+  --ql-sidebar-bg: #f0f6ff;
+  --ql-sidebar-border: #e7eaef;
+
+  // 契约变量组（供页面层直接引用；双模式同值项仅此处定义，dark 自动继承）
+  --ql-input: #e2e3e4;
+  --ql-ring: #4285f4;
+  --ql-popover: #f9f9fa;
+  --ql-spacing: 0.24rem;
+  --ql-radius-sm: 4px;
+  --ql-radius-md: 6px;
+  --ql-radius-xl: 12px;
+  --ql-success: #34a853;
+  --ql-warning: #fbbc05;
+}
+
+html.dark {
+  // dark：主色切换为 #fc2c50，背景 #161616 / #1d1d1c，边框 #404040
+  --ql-primary: #fc2c50;
+  --ql-primary-hover: #ff5470;
+  // hero 渐变（压暗深蓝）
+  --ql-hero-from: #0d1b33;
+  --ql-hero-to: #10315e;
+  --ql-accent: #4a2026;
+  --ql-accent-foreground: #fc2c50;
+  --ql-bg: #1d1d1c;
+  --ql-bg-body: #161616;
+  --ql-bg-muted: #383838;
+  --ql-border: #404040;
+  --ql-text: #eff1f4;
+  --ql-text-secondary: #e5e5e5;
+  --ql-text-muted: #949494;
+  --ql-sidebar-bg: #171717;
+  --ql-sidebar-border: #404040;
+
+  // 契约变量组（双模式异值项）
+  --ql-input: #4a4a4a;
+  --ql-ring: #ffffff;
+  --ql-popover: #2e2e2e;
+}
+
+*,
+*::before,
+*::after {
+  box-sizing: border-box;
+}
+
+html,
+body,
+#app {
+  height: 100%;
+  margin: 0;
+  padding: 0;
+}
+
+body {
+  font-family: 'DM Sans', ui-sans-serif, sans-serif, system-ui;
+  font-size: 14px;
+  line-height: 1.5;
+  color: var(--ql-text);
+  background: var(--ql-bg-body);
+  -webkit-font-smoothing: antialiased;
+  -moz-osx-font-smoothing: grayscale;
+  transition: background-color 0.2s ease, color 0.2s ease;
+}
+
+// 数字 / 技术细节用 JetBrains Mono
+.mono {
+  font-family: 'JetBrains Mono', monospace;
+  font-variant-numeric: tabular-nums;
+}
+
+// 通用卡片面（扁平、仅边框）
+.panel {
+  background: var(--ql-bg);
+  border: 1px solid var(--ql-border);
+  border-radius: var(--ql-radius);
+}
+
+// 字号档位（App.vue watchEffect 写入 html[data-size]，与 naive-ui fontSize 组同步）
+// small 13px / medium 14px（body 基准） / large 15px
+html[data-size='small'] body {
+  font-size: 13px;
+}
+
+html[data-size='medium'] body {
+  font-size: 14px;
+}
+
+html[data-size='large'] body {
+  font-size: 15px;
+}
+
+// 零阴影兜底：主题转写漏网时兜住主流浮层（选择器为 naive-ui 实际 DOM 类名）
+.n-modal,
+.n-popover,
+.n-dropdown-menu,
+.n-base-select-menu,
+.n-date-panel,
+.n-tooltip {
+  box-shadow: none !important;
+}
+
+// ---------------- 强制桌面模式（html.force-desktop，App.vue 随设置开关挂载） ----------------
+// 窄窗口 / 移动端也按桌面最小宽度渲染，出横向滚动条查看全貌（viewport 已同步放宽到 1200）
+html.force-desktop body {
+  min-width: 1200px;
+}
+
+// ---------------- 移动端全局适配（html.is-mobile，App.vue 随 useResponsive 挂载） ----------------
+// 布局层的侧栏抽屉化 / 头部精简在 layout/index.vue 组件内实现，这里只兜全局组件：
+html.is-mobile {
+  // 表格：窄屏下强制最小内容宽度，交给表格容器横向滚动，避免列被挤压重叠
+  .n-data-table .n-data-table-table {
+    min-width: 720px;
+  }
+
+  // 弹窗卡片：不允许超出视口（页面里写死的 width: 640px 等被 max-width 收敛）
+  .n-modal.n-card {
+    max-width: calc(100vw - 20px);
+  }
+
+  // 抽屉：设置抽屉在窄屏上占满（300px 宽度在小屏可保留，仅兜极端 320px 机型）
+  .n-drawer {
+    max-width: 92vw;
+  }
+}

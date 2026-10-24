@@ -1,0 +1,22 @@
+<?xml version="1.0" encoding="UTF-8" ?>
+<!DOCTYPE mapper
+PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN"
+"http://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.qiluo.system.mapper.SysCleanupMapper">
+
+	<!-- 当前库全部表体量：行数为 InnoDB 统计估算值（information_schema 特性），大小为字节 -->
+	<select id="selectTableList" resultType="java.util.HashMap">
+		select
+			table_name   as "tableName",
+			table_comment as "tableComment",
+			table_rows   as "tableRows",
+			data_length  as "dataLength",
+			index_length as "indexLength",
+			data_length + index_length as "totalSize"
+		from information_schema.tables
+		where table_schema = database()
+		  and table_type = 'BASE TABLE'
+		order by data_length + index_length desc
+	</select>
+
+</mapper>

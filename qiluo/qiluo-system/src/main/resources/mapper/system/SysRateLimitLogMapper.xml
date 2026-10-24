@@ -1,0 +1,46 @@
+<?xml version="1.0" encoding="UTF-8" ?>
+<!DOCTYPE mapper
+PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN"
+"http://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.qiluo.system.mapper.SysRateLimitLogMapper">
+
+	<resultMap type="SysRateLimitLog" id="SysRateLimitLogResult">
+		<id     property="logId"    column="log_id"    />
+		<result property="type"      column="type"      />
+		<result property="userName"  column="user_name" />
+		<result property="ipaddr"    column="ipaddr"    />
+		<result property="uri"       column="uri"       />
+		<result property="msg"       column="msg"       />
+		<result property="logTime"   column="log_time"  />
+	</resultMap>
+
+	<insert id="insertRateLimitLog" parameterType="SysRateLimitLog">
+		insert into sys_rate_limit_log (type, user_name, ipaddr, uri, msg, log_time)
+		values (#{type}, #{userName}, #{ipaddr}, #{uri}, #{msg}, sysdate())
+	</insert>
+
+	<select id="selectRateLimitLogList" parameterType="SysRateLimitLog" resultMap="SysRateLimitLogResult">
+		select log_id, type, user_name, ipaddr, uri, msg, log_time from sys_rate_limit_log
+		<where>
+			<if test="type != null and type != ''">
+				AND type = #{type}
+			</if>
+			<if test="userName != null and userName != ''">
+				AND user_name like concat('%', #{userName}, '%')
+			</if>
+			<if test="ipaddr != null and ipaddr != ''">
+				AND ipaddr like concat('%', #{ipaddr}, '%')
+			</if>
+		</where>
+		order by log_id desc
+	</select>
+
+	<update id="cleanRateLimitLog">
+		truncate table sys_rate_limit_log
+	</update>
+
+	<delete id="deleteRateLimitLogBefore" parameterType="java.util.Date">
+		delete from sys_rate_limit_log where log_time &lt; #{cutoff}
+	</delete>
+
+</mapper>

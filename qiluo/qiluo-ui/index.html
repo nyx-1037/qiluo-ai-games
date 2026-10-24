@@ -1,0 +1,86 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="UTF-8">
+    <link rel="icon" href="/favicon.ico">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>七洛管理系统</title>
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <!-- 非渲染阻塞加载：媒体查询 print 下不阻塞首屏，加载完成后切回 all 生效 -->
+    <link href="https://fonts.googleapis.com/css2?family=DM+Sans:opsz,wght@9..40,400..700&family=JetBrains+Mono:wght@400..700&display=swap" rel="stylesheet" media="print" onload="this.media='all'">
+    <noscript>
+      <link href="https://fonts.googleapis.com/css2?family=DM+Sans:opsz,wght@9..40,400..700&family=JetBrains+Mono:wght@400..700&display=swap" rel="stylesheet">
+    </noscript>
+    <style>
+      /* 首屏资源加载层（main.ts 挂载完成后淡出移除）；内联样式不依赖任何打包资源 */
+      #app-loader {
+        position: fixed;
+        inset: 0;
+        z-index: 9999;
+        display: flex;
+        flex-direction: column;
+        align-items: center;
+        justify-content: center;
+        gap: 18px;
+        background: #f9f9fa;
+        color: #333942;
+        transition: opacity 0.25s ease;
+      }
+      #app-loader.dark {
+        background: #161616;
+        color: #e5e5e5;
+      }
+      #app-loader.done {
+        opacity: 0;
+        pointer-events: none;
+      }
+      .app-loader-logo {
+        width: 76px;
+        height: 76px;
+        border-radius: 16px;
+        object-fit: cover;
+        background: #fff;
+      }
+      #app-loader.dark .app-loader-logo {
+        border: 1px solid rgba(255, 255, 255, 0.12);
+      }
+      .app-loader-ring {
+        width: 22px;
+        height: 22px;
+        border: 2px solid rgba(66, 133, 244, 0.2);
+        border-top-color: #4285f4;
+        border-radius: 50%;
+        animation: app-loader-spin 0.8s linear infinite;
+      }
+      .app-loader-text {
+        font-size: 13px;
+        letter-spacing: 0.02em;
+      }
+      .app-loader-sub {
+        font-size: 10px;
+        letter-spacing: 0.24em;
+        opacity: 0.45;
+        font-family: 'JetBrains Mono', ui-monospace, monospace;
+      }
+      @keyframes app-loader-spin {
+        to { transform: rotate(360deg); }
+      }
+    </style>
+  </head>
+  <body>
+    <!-- 资源加载层：与侧边栏同款 logo（public/logo.png）；暗色偏好同步；应用挂载后由 main.ts 淡出移除 -->
+    <div id="app-loader">
+      <img class="app-loader-logo" src="/logo.png" alt="QiLuo" />
+      <div class="app-loader-ring"></div>
+      <div class="app-loader-text">正在加载资源，请稍候</div>
+      <div class="app-loader-sub">QILUO ADMIN</div>
+    </div>
+    <script>
+      if (localStorage.getItem('ql-theme') === 'dark') document.getElementById('app-loader').classList.add('dark');
+      window.__QL_START = Date.now();
+    </script>
+    <div id="app"></div>
+    <script type="module" src="/src/main.ts"></script>
+  </body>
+</html>

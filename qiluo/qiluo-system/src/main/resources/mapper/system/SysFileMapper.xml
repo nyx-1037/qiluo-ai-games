@@ -1,0 +1,76 @@
+<?xml version="1.0" encoding="UTF-8" ?>
+<!DOCTYPE mapper
+PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN"
+"http://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.qiluo.system.mapper.SysFileMapper">
+
+	<resultMap type="SysFile" id="SysFileResult">
+		<id     property="fileId"       column="file_id"       />
+		<result property="fileName"     column="file_name"     />
+		<result property="originalName" column="original_name" />
+		<result property="fileKey"      column="file_key"      />
+		<result property="fileType"     column="file_type"     />
+		<result property="mimeType"     column="mime_type"     />
+		<result property="fileSize"     column="file_size"     />
+		<result property="remark"       column="remark"        />
+		<result property="createBy"     column="create_by"     />
+		<result property="createTime"   column="create_time"   />
+		<result property="updateBy"     column="update_by"     />
+		<result property="updateTime"   column="update_time"   />
+	</resultMap>
+
+	<sql id="selectFileVo">
+        select file_id, file_name, original_name, file_key, file_type, mime_type, file_size, remark, create_by, create_time, update_by, update_time
+        from sys_file
+    </sql>
+
+	<select id="selectFileList" parameterType="SysFile" resultMap="SysFileResult">
+		<include refid="selectFileVo"/>
+		<where>
+			<if test="originalName != null and originalName != ''">
+				AND original_name like concat('%', #{originalName}, '%')
+			</if>
+			<if test="fileType != null and fileType != ''">
+				AND file_type = #{fileType}
+			</if>
+		</where>
+		order by file_id desc
+	</select>
+
+	<select id="selectFileByFileId" parameterType="Long" resultMap="SysFileResult">
+		<include refid="selectFileVo"/>
+		where file_id = #{fileId}
+	</select>
+
+	<insert id="insertFile" parameterType="SysFile" useGeneratedKeys="true" keyProperty="fileId">
+		insert into sys_file(
+			<if test="fileName != null and fileName != ''">file_name,</if>
+			<if test="originalName != null and originalName != ''">original_name,</if>
+			<if test="fileKey != null and fileKey != ''">file_key,</if>
+			<if test="fileType != null and fileType != ''">file_type,</if>
+			<if test="mimeType != null and mimeType != ''">mime_type,</if>
+			<if test="fileSize != null">file_size,</if>
+			<if test="remark != null and remark != ''">remark,</if>
+			<if test="createBy != null and createBy != ''">create_by,</if>
+			create_time
+		)values(
+			<if test="fileName != null and fileName != ''">#{fileName},</if>
+			<if test="originalName != null and originalName != ''">#{originalName},</if>
+			<if test="fileKey != null and fileKey != ''">#{fileKey},</if>
+			<if test="fileType != null and fileType != ''">#{fileType},</if>
+			<if test="mimeType != null and mimeType != ''">#{mimeType},</if>
+			<if test="fileSize != null">#{fileSize},</if>
+			<if test="remark != null and remark != ''">#{remark},</if>
+			<if test="createBy != null and createBy != ''">#{createBy},</if>
+			sysdate()
+		)
+	</insert>
+
+	<delete id="deleteFileByFileIds" parameterType="Long">
+		delete from sys_file where file_id in
+		<foreach collection="array" item="fileId" open="(" separator="," close=")">
+			#{fileId}
+		</foreach>
+	</delete>
+
+</mapper>

@@ -1,0 +1,31 @@
+<?xml version="1.0" encoding="UTF-8" ?>
+<!DOCTYPE mapper
+PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN"
+"http://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.qiluo.system.mapper.SysNoticeReadMapper">
+
+	<!-- 幂等标记已读：唯一键 (notice_id, user_id) 冲突时忽略 -->
+	<insert id="insertNoticeRead">
+		insert ignore into sys_notice_read (notice_id, user_id, read_time)
+		values (#{noticeId}, #{userId}, sysdate())
+	</insert>
+
+	<!-- 全部已读：补齐当前用户所有未读的正常公告 -->
+	<insert id="insertNoticeReadAll">
+		insert ignore into sys_notice_read (notice_id, user_id, read_time)
+		select n.notice_id, #{userId}, sysdate()
+		from sys_notice n
+		where n.status = '0'
+	</insert>
+
+	<select id="countUnread" resultType="int">
+		select count(1)
+		from sys_notice n
+		where n.status = '0'
+		  and not exists (
+			select 1 from sys_notice_read r
+			where r.notice_id = n.notice_id and r.user_id = #{userId}
+		  )
+	</select>
+
+</mapper>
