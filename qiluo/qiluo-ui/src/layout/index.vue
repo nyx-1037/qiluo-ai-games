@@ -212,7 +212,7 @@ const contentStyle = computed(() => ({
         <div v-else class="logo-mark">七</div>
         <div v-show="!siderCollapsed" class="logo-text">
           <span class="logo-title">{{ siteStore.siteName }}</span>
-          <span class="logo-sub mono">QILUO ADMIN</span>
+          <span class="logo-sub mono">QILUO AI GAMES</span>
         </div>
       </div>
       <n-menu

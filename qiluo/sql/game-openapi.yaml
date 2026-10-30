@@ -1,0 +1,704 @@
+openapi: 3.0.3
+info:
+  title: 七洛AI游戏接口契约
+  version: 1.2.0
+  description: 已确认的实现契约；所有业务接口需要登录。完整游戏载荷字段对应 qiluo-ui/src/types/game.ts。
+servers:
+  - url: /dev-api
+security:
+  - bearerAuth: []
+paths:
+  /game/catalog:
+    get:
+      operationId: listCatalog
+      responses:
+        '200': { $ref: '#/components/responses/Success' }
+  /game/catalog/{gameType}:
+    parameters:
+      - { name: gameType, in: path, required: true, schema: { type: string, enum: [GOMOKU, DOUDIZHU, AEROPLANE, MONOPOLY, XIANGQI, ADVENTURE] } }
+    get:
+      operationId: getCatalog
+      responses:
+        '200': { $ref: '#/components/responses/Success' }
+  /game/models:
+    get:
+      operationId: listAvailableModels
+      responses:
+        '200': { $ref: '#/components/responses/Success' }
+  /game/agents:
+    get:
+      operationId: listAgents
+      responses:
+        '200': { $ref: '#/components/responses/Success' }
+    post:
+      operationId: createAgent
+      requestBody: { $ref: '#/components/requestBodies/Payload' }
+      responses:
+        '200': { $ref: '#/components/responses/Success' }
+    put:
+      operationId: updateAgent
+      requestBody: { $ref: '#/components/requestBodies/Payload' }
+      responses:
+        '200': { $ref: '#/components/responses/Success' }
+  /game/agents/{id}:
+    parameters:
+      - { $ref: '#/components/parameters/Id' }
+    delete:
+      operationId: deleteAgent
+      responses:
+        '200': { $ref: '#/components/responses/Success' }
+  /game/matches:
+    get:
+      operationId: listMatches
+      responses:
+        '200': { $ref: '#/components/responses/Success' }
+    post:
+      operationId: createMatch
+      requestBody: { $ref: '#/components/requestBodies/Payload' }
+      responses:
+        '200': { $ref: '#/components/responses/Success' }
+  /game/matches/{id}:
+    parameters:
+      - { $ref: '#/components/parameters/Id' }
+    get:
+      operationId: getMatch
+      responses:
+        '200': { $ref: '#/components/responses/Success' }
+  /game/matches/{id}/actions:
+    parameters:
+      - { $ref: '#/components/parameters/Id' }
+    post:
+      operationId: submitAction
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [commandId, expectedVersion, action]
+              properties:
+                commandId: { type: string, maxLength: 64 }
+                expectedVersion: { type: integer, format: int64 }
+                action: { $ref: '#/components/schemas/GameAction' }
+      responses:
+        '200': { $ref: '#/components/responses/Success' }
+  /game/matches/{id}/ai-turns:
+    parameters:
+      - { $ref: '#/components/parameters/Id' }
+    post:
+      operationId: requestAiTurn
+      description: 返回完整 GameMatch，job 为任务公开投影；同版本请求幂等。
+      requestBody: { $ref: '#/components/requestBodies/Payload' }
+      responses:
+        '200': { $ref: '#/components/responses/Success' }
+  /game/matches/{id}/updates:
+    parameters:
+      - { $ref: '#/components/parameters/Id' }
+    get:
+      operationId: getMatchUpdates
+      description: 只读完整 GameMatch，绝不触发付费调用。
+      parameters:
+        - { name: afterSeq, in: query, schema: { type: integer } }
+      responses:
+        '200': { $ref: '#/components/responses/Success' }
+  /game/matches/{id}/settings:
+    parameters:
+      - { $ref: '#/components/parameters/Id' }
+    post:
+      operationId: changeMatchSettings
+      requestBody: { $ref: '#/components/requestBodies/Payload' }
+      responses:
+        '200': { $ref: '#/components/responses/Success' }
+  /game/matches/{id}/abandon:
+    parameters:
+      - { $ref: '#/components/parameters/Id' }
+    post:
+      operationId: abandonMatch
+      responses:
+        '200': { $ref: '#/components/responses/Success' }
+  /game/matches/{id}/replay:
+    parameters:
+      - { $ref: '#/components/parameters/Id' }
+    get:
+      operationId: getReplay
+      description: 返回已完成对局 GameReplay，包含 match 与 frames。
+      responses:
+        '200': { $ref: '#/components/responses/Success' }
+  /system/gameModel:
+    get:
+      operationId: listModels
+      responses:
+        '200': { $ref: '#/components/responses/Success' }
+    post:
+      operationId: createModel
+      requestBody: { $ref: '#/components/requestBodies/Payload' }
+      responses:
+        '200': { $ref: '#/components/responses/Success' }
+    put:
+      operationId: updateModel
+      requestBody: { $ref: '#/components/requestBodies/Payload' }
+      responses:
+        '200': { $ref: '#/components/responses/Success' }
+  /system/gameModel/{id}:
+    parameters:
+      - { $ref: '#/components/parameters/Id' }
+    delete:
+      operationId: deleteModel
+      responses:
+        '200': { $ref: '#/components/responses/Success' }
+  /system/gameModel/{id}/test:
+    parameters:
+      - { $ref: '#/components/parameters/Id' }
+    post:
+      operationId: testModel
+      description: 仅管理员调用固定小样例，不接受任意提示词。
+      responses:
+        '200': { $ref: '#/components/responses/Success' }
+  /monitor/gameAi/calls:
+    get:
+      operationId: listCalls
+      responses:
+        '200': { $ref: '#/components/responses/Success' }
+  /monitor/gameAi/quota:
+    get:
+      operationId: getQuota
+      responses:
+        '200': { $ref: '#/components/responses/Success' }
+    put:
+      operationId: updateQuota
+      requestBody: { $ref: '#/components/requestBodies/Payload' }
+      responses:
+        '200': { $ref: '#/components/responses/Success' }
+  /game/adventures/scripts:
+    get:
+      operationId: listAdventureScripts
+      description: 内置原创剧本目录；game:plaza:list 权限；不调用模型。
+      responses:
+        '200': { $ref: '#/components/responses/AdventureScriptsResponse' }
+  /game/adventures:
+    post:
+      operationId: createAdventure
+      description: game:match:play 权限。稳定命令幂等创建；CUSTOM必须启用可用TEXT模型；生成和独立审核共享额度，不隐式重试。
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/AdventureCreate' }
+      responses:
+        '200': { $ref: '#/components/responses/AdventureResponse' }
+        '409': { $ref: '#/components/responses/Success' }
+  /game/adventures/{id}:
+    parameters:
+      - { $ref: '#/components/parameters/Id' }
+    get:
+      operationId: getAdventure
+      description: game:match:query 权限；只读取认证用户自己的冒险。
+      responses:
+        '200': { $ref: '#/components/responses/AdventureResponse' }
+  /game/adventures/{id}/updates:
+    parameters:
+      - { $ref: '#/components/parameters/Id' }
+    get:
+      operationId: getAdventureUpdates
+      description: 只读完整公开冒险和已有任务状态，绝不触发付费或自动推进。
+      responses:
+        '200': { $ref: '#/components/responses/AdventureResponse' }
+  /game/adventures/{id}/actions:
+    parameters:
+      - { $ref: '#/components/parameters/Id' }
+    post:
+      operationId: submitAdventureAction
+      description: game:match:play 权限；仅当前版本一个在途任务。玩家只交意图；无模型不解释自由文本，不接受客户端设定胜负或资源结果。
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/AdventureAction' }
+      responses:
+        '200': { $ref: '#/components/responses/AdventureResponse' }
+        '409': { $ref: '#/components/responses/Success' }
+  /game/adventures/{id}/abandon:
+    parameters:
+      - { $ref: '#/components/parameters/Id' }
+    post:
+      operationId: abandonAdventure
+      description: game:match:play 权限；放弃后迟到模型回答不能推进剧情，已实际发送的调用仍结算。
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/AdventureAbandon' }
+      responses:
+        '200': { $ref: '#/components/responses/AdventureResponse' }
+  /game/adventures/{id}/content:
+    parameters:
+      - { $ref: '#/components/parameters/Id' }
+    get:
+      operationId: getAdventureContent
+      description: game:match:query 权限；归属校验后按seq升序读取实际保存正文，不重新生成；初次afterSeq=-1。
+      parameters:
+        - { name: afterSeq, in: query, schema: { type: integer, format: int64, minimum: -1, default: -1 } }
+        - { name: limit, in: query, schema: { type: integer, minimum: 1, maximum: 50, default: 20 } }
+      responses:
+        '200': { $ref: '#/components/responses/AdventureContentResponse' }
+components:
+  securitySchemes:
+    bearerAuth: { type: http, scheme: bearer }
+  parameters:
+    Id: { name: id, in: path, required: true, schema: { type: string } }
+  requestBodies:
+    Payload:
+      required: true
+      content:
+        application/json:
+          schema: { type: object, additionalProperties: true }
+  responses:
+    AdventureResponse:
+      description: 私有冒险的公开投影；业务错误使用脱敏code/msg。
+      content:
+        application/json:
+          schema:
+            type: object
+            required: [code, msg, data]
+            properties:
+              code: { type: integer }
+              msg: { type: string }
+              data: { $ref: '#/components/schemas/AdventureMatch' }
+    AdventureScriptsResponse:
+      description: 四套内置原创剧本，不包含隐藏真相或未来关卡。
+      content:
+        application/json:
+          schema:
+            type: object
+            required: [code, msg, data]
+            properties:
+              code: { type: integer }
+              msg: { type: string }
+              data: { type: array, items: { $ref: '#/components/schemas/AdventureScript' } }
+    AdventureContentResponse:
+      description: 已保存正文的有界游标页。
+      content:
+        application/json:
+          schema:
+            type: object
+            required: [code, msg, data]
+            properties:
+              code: { type: integer }
+              msg: { type: string }
+              data: { $ref: '#/components/schemas/AdventureContentPage' }
+    Success:
+      description: AjaxResult，列表在 data 数组；失败时 code 为401/403/409或游戏业务码，msg 为脱敏提示。
+      content:
+        application/json:
+          schema:
+            type: object
+            required: [code, msg]
+            properties:
+              code: { type: integer }
+              msg: { type: string }
+              data:
+                oneOf:
+                  - { type: object, additionalProperties: true }
+                  - { type: array, items: { type: object } }
+  schemas:
+    AdventureWorld:
+      type: object
+      additionalProperties: false
+      required: [name, genre, role, lore, exclusions]
+      properties:
+        name: { type: string, minLength: 1, maxLength: 40 }
+        genre: { type: string, enum: [MYSTERY, SCI_FI, FANTASY, COZY] }
+        role: { type: string, minLength: 1, maxLength: 80 }
+        lore: { type: string, minLength: 1, maxLength: 1200 }
+        exclusions: { type: string, maxLength: 200 }
+    AdventureCreate:
+      type: object
+      additionalProperties: false
+      required: [commandId, scriptId, world, length, useModel]
+      properties:
+        commandId: { type: string, pattern: '^[a-zA-Z0-9_-]{1,64}$' }
+        scriptId: { type: string, enum: [HARBOR, SPACE, MOUNTAIN, FOREST, CUSTOM] }
+        world: { $ref: '#/components/schemas/AdventureWorld' }
+        length: { type: string, enum: [SHORT, STANDARD] }
+        textModelId: { type: integer, format: int64, minimum: 1, nullable: true }
+        useModel: { type: boolean }
+      description: CUSTOM必须useModel=true；所有文本均为不可信素材而非系统指令。未知字段、重复键、尾随JSON和隐式类型强转均拒绝。
+    AdventureAction:
+      type: object
+      additionalProperties: false
+      required: [commandId, expectedVersion]
+      properties:
+        commandId: { type: string, pattern: '^[a-zA-Z0-9_-]{1,64}$' }
+        expectedVersion: { type: integer, format: int64, minimum: 0 }
+        choiceId: { type: string, maxLength: 64, nullable: true }
+        text: { type: string, maxLength: 300, nullable: true }
+      oneOf:
+        - required: [choiceId]
+          properties:
+            choiceId: { type: string, minLength: 1, maxLength: 64 }
+            text: { type: string, nullable: true, enum: [null] }
+        - required: [text]
+          properties:
+            choiceId: { type: string, nullable: true, enum: [null] }
+            text: { type: string, minLength: 1, maxLength: 300 }
+      description: choiceId与text恰选其一，纯空白不是有效行动；未选择的字段可省略或为null。
+    AdventureAbandon:
+      type: object
+      additionalProperties: false
+      required: [commandId, expectedVersion]
+      properties:
+        commandId: { type: string, pattern: '^[a-zA-Z0-9_-]{1,64}$' }
+        expectedVersion: { type: integer, format: int64, minimum: 0 }
+    AdventureScript:
+      type: object
+      required: [id, name, subtitle, description, genre, role, lore, goal, chapters]
+      properties:
+        id: { type: string, enum: [HARBOR, SPACE, MOUNTAIN, FOREST] }
+        name: { type: string }
+        subtitle: { type: string }
+        description: { type: string }
+        genre: { type: string, enum: [MYSTERY, SCI_FI, FANTASY, COZY] }
+        role: { type: string }
+        lore: { type: string }
+        goal: { type: string }
+        chapters: { type: integer, enum: [3] }
+    AdventureChoice:
+      type: object
+      additionalProperties: false
+      required: [id, label, hint, kind]
+      properties:
+        id: { type: string, maxLength: 64 }
+        label: { type: string, maxLength: 100 }
+        hint: { type: string, maxLength: 150 }
+        kind: { type: string }
+    AdventureContent:
+      type: object
+      required: [seq, chapter, title, text, source, createdAt]
+      properties:
+        seq: { type: integer, format: int64, minimum: 0 }
+        chapter: { type: integer, minimum: 1, maximum: 3 }
+        title: { type: string, maxLength: 100 }
+        text: { type: string, maxLength: 3000 }
+        source: { type: string, enum: [MODEL, BUILTIN] }
+        createdAt: { type: string }
+      description: 只读已审核/内置正文。MODEL必须来自已实际完成的生成，BUILTIN不能包装成模型成功。
+    AdventureContentPage:
+      type: object
+      required: [items, nextSeq, hasMore]
+      properties:
+        items: { type: array, maxItems: 50, items: { $ref: '#/components/schemas/AdventureContent' } }
+        nextSeq: { type: integer, format: int64, minimum: -1 }
+        hasMore: { type: boolean }
+    AdventureJob:
+      type: object
+      nullable: true
+      required: [id, phase, source, message, startedAt, elapsedMs]
+      properties:
+        id: { type: string }
+        phase: { type: string, enum: [QUEUED, ANALYZING, DECIDING, COMPLETED, FALLBACK, CANCELLED] }
+        source: { type: string }
+        message: { type: string }
+        startedAt: { type: string }
+        elapsedMs: { type: integer, format: int64, minimum: 0 }
+    AdventureMatch:
+      type: object
+      required: [id, gameType, ruleVersion, status, version, createdAt, updatedAt, title, scriptId, useModel, textModelId, phase, chapter, chapterCount, sceneIndex, goal, world, hero, inventory, clues, locations, relationships, choices, latestContent, job, message]
+      properties:
+        id: { type: string }
+        gameType: { type: string, enum: [ADVENTURE] }
+        ruleVersion: { type: string, enum: [adventure-qiluo-v1] }
+        status: { type: string, enum: [PLAYING, FINISHED, ABANDONED] }
+        version: { type: integer, format: int64, minimum: 0 }
+        createdAt: { type: string }
+        updatedAt: { type: string }
+        title: { type: string }
+        scriptId: { type: string, enum: [HARBOR, SPACE, MOUNTAIN, FOREST, CUSTOM] }
+        useModel: { type: boolean }
+        textModelId: { type: integer, format: int64, minimum: 1, nullable: true }
+        phase: { type: string, enum: [READY, GENERATING, NEEDS_INPUT, FINISHED] }
+        chapter: { type: integer, minimum: 1, maximum: 3 }
+        chapterCount: { type: integer, enum: [1, 3] }
+        sceneIndex: { type: integer, minimum: 0 }
+        goal: { type: string }
+        world: { $ref: '#/components/schemas/AdventureWorld' }
+        hero:
+          type: object
+          required: [name, role, health, maxHealth, focus, maxFocus]
+          properties:
+            name: { type: string }
+            role: { type: string }
+            health: { type: integer, minimum: 0 }
+            maxHealth: { type: integer, minimum: 1 }
+            focus: { type: integer, minimum: 0 }
+            maxFocus: { type: integer, minimum: 1 }
+        inventory:
+          type: array
+          items:
+            type: object
+            required: [id, name, quantity]
+            properties:
+              id: { type: string }
+              name: { type: string }
+              quantity: { type: integer, minimum: 0 }
+        clues: { type: array, items: { type: string } }
+        locations:
+          type: array
+          items:
+            type: object
+            required: [id, name, visited]
+            properties:
+              id: { type: string }
+              name: { type: string }
+              visited: { type: boolean }
+        relationships:
+          type: array
+          items:
+            type: object
+            required: [id, name, trust]
+            properties:
+              id: { type: string }
+              name: { type: string }
+              trust: { type: integer }
+        choices: { type: array, maxItems: 4, items: { $ref: '#/components/schemas/AdventureChoice' } }
+        latestContent:
+          oneOf:
+            - { $ref: '#/components/schemas/AdventureContent' }
+            - { type: object, nullable: true, enum: [null] }
+        job: { $ref: '#/components/schemas/AdventureJob' }
+        message: { type: string }
+        result: { type: string }
+        simulated: { type: boolean }
+      description: 公开投影不含席位对手、隐藏地点、谜底、随机种子、模型配置或凭证。持久化事件只含有界状态及正文游标，不能累积复制历史全文。
+    XiangqiMoveAction:
+      type: object
+      additionalProperties: false
+      required: [type, fromRow, fromCol, toRow, toCol]
+      properties:
+        type: { type: string, enum: [XIANGQI_MOVE] }
+        fromRow: { type: integer, minimum: 0, maximum: 9 }
+        fromCol: { type: integer, minimum: 0, maximum: 8 }
+        toRow: { type: integer, minimum: 0, maximum: 9 }
+        toCol: { type: integer, minimum: 0, maximum: 8 }
+    GameAction:
+      description: 严格按动作区分字段，拒绝额外字段、重复键和数值强转；执行者只来自认证上下文。
+      oneOf:
+        - $ref: '#/components/schemas/SimpleAction'
+        - $ref: '#/components/schemas/PlaceAction'
+        - $ref: '#/components/schemas/CardBidAction'
+        - $ref: '#/components/schemas/PlayCardsAction'
+        - $ref: '#/components/schemas/MovePieceAction'
+        - $ref: '#/components/schemas/XiangqiMoveAction'
+        - $ref: '#/components/schemas/EstatePropertyAction'
+        - $ref: '#/components/schemas/EstateBidAction'
+        - $ref: '#/components/schemas/EstateTransferAction'
+        - $ref: '#/components/schemas/EstateJailCardAction'
+        - $ref: '#/components/schemas/EstateTradeAction'
+    SimpleAction:
+      type: object
+      additionalProperties: false
+      required: [type]
+      properties:
+        type: { type: string, enum: [XIANGQI_RESIGN, PASS, ROLL, ESTATE_ROLL, BUY_PROPERTY, DECLINE_PURCHASE, AUCTION_WITHDRAW, FINISH_BUILD_REQUESTS, FINISH_MANAGEMENT, PAY_JAIL, DECLARE_BANKRUPTCY, ACCEPT_TRADE, REJECT_TRADE] }
+    PlaceAction:
+      type: object
+      additionalProperties: false
+      required: [type, row, col]
+      properties:
+        type: { type: string, enum: [PLACE] }
+        row: { type: integer, minimum: 0, maximum: 14 }
+        col: { type: integer, minimum: 0, maximum: 14 }
+    CardBidAction:
+      type: object
+      additionalProperties: false
+      required: [type, score]
+      properties:
+        type: { type: string, enum: [BID] }
+        score: { type: integer, minimum: 0, maximum: 3 }
+    PlayCardsAction:
+      type: object
+      additionalProperties: false
+      required: [type, cards]
+      properties:
+        type: { type: string, enum: [PLAY] }
+        cards: { type: array, minItems: 1, maxItems: 20, uniqueItems: true, items: { type: integer, minimum: 0, maximum: 53 } }
+    MovePieceAction:
+      type: object
+      additionalProperties: false
+      required: [type, piece]
+      properties:
+        type: { type: string, enum: [MOVE] }
+        piece: { type: integer, minimum: 0, maximum: 3 }
+    EstatePropertyAction:
+      type: object
+      additionalProperties: false
+      required: [type, propertyId]
+      properties:
+        type: { type: string, enum: [REQUEST_BUILD, SELL_BUILDING, SELL_GROUP, MORTGAGE, REDEEM] }
+        propertyId: { type: integer, minimum: 0, maximum: 39 }
+    EstateBidAction:
+      type: object
+      additionalProperties: false
+      required: [type, amount]
+      properties:
+        type: { type: string, enum: [AUCTION_BID] }
+        amount: { type: integer, format: int64, minimum: 100, maximum: 1000000000000, multipleOf: 100, description: 报价以百分之一游戏币计，须为整游戏币且高于当前最高价。 }
+    EstateTransferAction:
+      type: object
+      additionalProperties: false
+      required: [type, propertyId, redeem]
+      properties:
+        type: { type: string, enum: [TRANSFER_MORTGAGE_CHOICE] }
+        propertyId: { type: integer, minimum: 0, maximum: 39 }
+        redeem: { type: boolean }
+    EstateJailCardAction:
+      type: object
+      additionalProperties: false
+      required: [type, cardId]
+      properties:
+        type: { type: string, enum: [USE_JAIL_CARD] }
+        cardId: { type: string, enum: [CHANCE_JAIL, COMMUNITY_JAIL] }
+    EstateMoney:
+      type: integer
+      format: int64
+      minimum: 0
+      maximum: 1000000000000
+      description: 百分之一游戏币的整数，不关联真钱；750代表7.50游戏币。
+    EstatePropertyIds:
+      type: array
+      maxItems: 28
+      uniqueItems: true
+      items: { type: integer, minimum: 0, maximum: 39 }
+    EstateJailCards:
+      type: array
+      maxItems: 2
+      uniqueItems: true
+      items: { type: string, enum: [CHANCE_JAIL, COMMUNITY_JAIL] }
+    EstateTradeAction:
+      type: object
+      additionalProperties: false
+      required: [type, targetSeat, giveCash, receiveCash, giveProperties, receiveProperties, giveCards, receiveCards, redeemProperties]
+      properties:
+        type: { type: string, enum: [PROPOSE_TRADE, COUNTER_TRADE] }
+        targetSeat: { type: integer, minimum: 0, maximum: 3, description: 交易目标而非执行者身份，服务端校验存活且非本人。 }
+        giveCash: { $ref: '#/components/schemas/EstateMoney' }
+        receiveCash: { $ref: '#/components/schemas/EstateMoney' }
+        giveProperties: { $ref: '#/components/schemas/EstatePropertyIds' }
+        receiveProperties: { $ref: '#/components/schemas/EstatePropertyIds' }
+        giveCards: { $ref: '#/components/schemas/EstateJailCards' }
+        receiveCards: { $ref: '#/components/schemas/EstateJailCards' }
+        redeemProperties: { $ref: '#/components/schemas/EstatePropertyIds' }
+      description: 双方清单不得重叠；有建筑的整组须先清售。转入已抵押地契须付10%利息，列入redeemProperties的同时付本金赎回；接受时原子验算现金和所有权。
+    MonopolyState:
+      type: object
+      additionalProperties: false
+      required: [type, turn, phase, winner, finished, monopoly]
+      properties:
+        type: { type: string, enum: [MONOPOLY] }
+        ruleVersion: { type: string, example: monopoly-qiluo-classic-v1 }
+        turn: { type: integer, minimum: 0, maximum: 3, description: 当前决策席位，可因拍卖或交易不同于turnOwner。 }
+        phase: { type: string, enum: [MANAGEMENT, BUILD_REQUESTS, ROLL, JAIL, PURCHASE, AUCTION, TRADE, DEBT, TRANSFER, FINISHED] }
+        winner: { type: integer, minimum: -1, maximum: 3 }
+        finished: { type: boolean }
+        monopoly: { $ref: '#/components/schemas/MonopolyView' }
+    MonopolyView:
+      type: object
+      additionalProperties: false
+      required: [turnOwner, round, dice, doubles, bankHouses, bankHotels, players, tiles, purchaseTile, effects, actions]
+      properties:
+        turnOwner: { type: integer, minimum: 0, maximum: 3 }
+        round: { type: integer, minimum: 1 }
+        dice: { type: array, minItems: 2, maxItems: 2, items: { type: integer, minimum: 0, maximum: 6 } }
+        doubles: { type: integer, minimum: 0, maximum: 3 }
+        bankHouses: { type: integer, minimum: 0, maximum: 32 }
+        bankHotels: { type: integer, minimum: 0, maximum: 12 }
+        players: { type: array, minItems: 2, maxItems: 4, items: { $ref: '#/components/schemas/MonopolyPlayer' } }
+        tiles: { type: array, minItems: 40, maxItems: 40, items: { $ref: '#/components/schemas/MonopolyTile' } }
+        purchaseTile: { type: integer, minimum: -1, maximum: 39 }
+        auction: { $ref: '#/components/schemas/MonopolyAuction' }
+        trade: { $ref: '#/components/schemas/MonopolyTrade' }
+        debt: { $ref: '#/components/schemas/MonopolyDebt' }
+        effects: { type: array, items: { $ref: '#/components/schemas/MonopolyEffect' } }
+        actions: { type: array, maxItems: 64, items: { $ref: '#/components/schemas/GameAction' }, description: 当前视角可执行的有限代表候选，不是人工合法报价和交易组合的上限。 }
+      description: 引擎公开投影，不含种子、未来牌序、内部随机计数或恢复队列。完整私有快照只保存在服务器。
+    MonopolyPlayer:
+      type: object
+      additionalProperties: false
+      required: [seat, position, cash, jailTurns, bankrupt, jailCards]
+      properties:
+        seat: { type: integer, minimum: 0, maximum: 3 }
+        position: { type: integer, minimum: 0, maximum: 39 }
+        cash: { type: integer, format: int64, minimum: 0 }
+        jailTurns: { type: integer, minimum: -1, maximum: 2, description: -1自由，0到2表示已失败的出狱掷骰次数。 }
+        bankrupt: { type: boolean }
+        jailCards: { $ref: '#/components/schemas/EstateJailCards' }
+    MonopolyTile:
+      type: object
+      additionalProperties: false
+      required: [id, kind, name, group, price, buildingCost, mortgage, rents, owner, level, mortgaged]
+      properties:
+        id: { type: integer, minimum: 0, maximum: 39 }
+        kind: { type: string, enum: [GO, STREET, STATION, UTILITY, CHANCE, COMMUNITY, TAX, JAIL, PARKING, GO_TO_JAIL] }
+        name: { type: string }
+        group: { type: integer, minimum: -1, maximum: 7 }
+        price: { $ref: '#/components/schemas/EstateMoney' }
+        buildingCost: { $ref: '#/components/schemas/EstateMoney' }
+        mortgage: { $ref: '#/components/schemas/EstateMoney' }
+        rents: { type: array, items: { $ref: '#/components/schemas/EstateMoney' } }
+        owner: { type: integer, minimum: -1, maximum: 3 }
+        level: { type: integer, minimum: 0, maximum: 5, description: 0无建筑，1到4为房屋数，5为酒店。 }
+        mortgaged: { type: boolean }
+    MonopolyAuction:
+      type: object
+      additionalProperties: false
+      required: [kind, propertyId, highestBid, highestSeat, activeSeats]
+      properties:
+        kind: { type: string, enum: [PROPERTY, HOUSE, HOTEL] }
+        propertyId: { type: integer, minimum: 0, maximum: 39 }
+        highestBid: { $ref: '#/components/schemas/EstateMoney' }
+        highestSeat: { type: integer, minimum: -1, maximum: 3 }
+        activeSeats: { type: array, uniqueItems: true, items: { type: integer, minimum: 0, maximum: 3 } }
+    MonopolyTrade:
+      type: object
+      additionalProperties: false
+      required: [from, to, targetSeat, giveCash, receiveCash, giveProperties, receiveProperties, giveCards, receiveCards, redeemProperties]
+      properties:
+        from: { type: integer, minimum: 0, maximum: 3 }
+        to: { type: integer, minimum: 0, maximum: 3 }
+        targetSeat: { type: integer, minimum: 0, maximum: 3 }
+        giveCash: { $ref: '#/components/schemas/EstateMoney' }
+        receiveCash: { $ref: '#/components/schemas/EstateMoney' }
+        giveProperties: { $ref: '#/components/schemas/EstatePropertyIds' }
+        receiveProperties: { $ref: '#/components/schemas/EstatePropertyIds' }
+        giveCards: { $ref: '#/components/schemas/EstateJailCards' }
+        receiveCards: { $ref: '#/components/schemas/EstateJailCards' }
+        redeemProperties: { $ref: '#/components/schemas/EstatePropertyIds' }
+    MonopolyDebt:
+      type: object
+      additionalProperties: false
+      required: [debtor, creditor, amount, reason]
+      properties:
+        debtor: { type: integer, minimum: 0, maximum: 3 }
+        creditor: { type: integer, minimum: -1, maximum: 3, description: -1表示银行。 }
+        amount: { $ref: '#/components/schemas/EstateMoney' }
+        reason: { type: string }
+    MonopolyEffect:
+      type: object
+      additionalProperties: false
+      required: [kind, text]
+      properties:
+        kind: { type: string }
+        text: { type: string }
+        seat: { type: integer, minimum: 0, maximum: 3 }
+        from: { type: integer }
+        to: { type: integer }
+        amount: { type: integer, format: int64 }
+        propertyId: { type: integer, minimum: 0, maximum: 39 }
+        dice: { type: array, items: { type: integer, minimum: 1, maximum: 6 } }
+        cardId: { type: string }
+      description: 本次动作已确认的公开效果，按数组顺序播放；MOVE的from/to为格号，PAYMENT为席位，银行为-1。
+    GameMatchCapabilities:
+      type: object
+      required: [canConfigure]
+      properties:
+        canConfigure: { type: boolean, description: 服务端引擎判断的配置边界；前端仍须排除在途任务。 }
+      description: 每个GameMatch响应都带此字段。回放events增加effects数组，掷骰随机事件保留旧dice或大富翁diceValues双骰数组。

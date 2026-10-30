@@ -34,7 +34,7 @@ const siteStore = useSiteStore()
       <img class="hero-img" :src="heroUrl" alt="QiLuo" />
     </div>
     <h2 class="hero-title">{{ siteStore.siteName }}</h2>
-    <p class="hero-sub mono">QILUO ADMIN CONSOLE</p>
+    <p class="hero-sub mono">QILUO AI GAMES</p>
   </aside>
 </template>
 

@@ -6,8 +6,8 @@ import { defineStore } from 'pinia'
 import { getSiteConfig } from '@/api/login'
 
 export const useSiteStore = defineStore('site', () => {
-  const siteName = ref('七洛管理系统')
-  const siteTitle = ref('七洛管理系统')
+  const siteName = ref('七洛AI游戏')
+  const siteTitle = ref('七洛AI游戏')
   const registerEnabled = ref(false)
   const captchaEnabled = ref(true)
   let loaded = false

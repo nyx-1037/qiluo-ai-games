@@ -1,0 +1,345 @@
+// 游戏语义变量继承当前主题；危险色、次级背景与焦点色均来自 global.scss。
+.ql-game-page, .ql-game-dialog {
+  --ql-game-soft: color-mix(in srgb, var(--ql-primary) 7%, var(--ql-bg));
+  --ql-game-warm: color-mix(in srgb, var(--ql-warning) 13%, var(--ql-bg));
+  --ql-game-line: color-mix(in srgb, var(--ql-text-secondary) 32%, var(--ql-bg));
+  --ql-game-board: color-mix(in srgb, var(--ql-warning) 6%, var(--ql-bg));
+  --ql-game-card: var(--ql-bg);
+  --ql-game-card-ink: var(--ql-text);
+  --ql-game-black: var(--ql-text);
+  --ql-game-white: var(--ql-bg);
+  --ql-game-red: color-mix(in srgb, var(--ql-danger) 85%, var(--ql-text));
+  --ql-game-team-0: var(--ql-primary);
+  --ql-game-team-1: color-mix(in srgb, var(--ql-success) 80%, var(--ql-text));
+  --ql-game-team-2: var(--ql-danger);
+  --ql-game-team-3: color-mix(in srgb, var(--ql-warning) 70%, var(--ql-text));
+  box-sizing: border-box;
+  color: var(--ql-text);
+  font-size: 14px;
+  line-height: 1.6;
+  *, *::before, *::after { box-sizing: border-box; }
+  h1, h2, h3, h4, p { margin: 0; overflow-wrap: anywhere; }
+  h1 { font-size: clamp(22px, 3cqi, 28px); font-weight: 600; line-height: 1.4; letter-spacing: -.5px; }
+  h2 { font-size: 18px; font-weight: 600; line-height: 1.5; }
+  h3 { font-size: 15px; font-weight: 600; }
+  h4 { font-size: 13px; font-weight: 600; }
+  a { text-decoration: none; }
+  button, a, summary { -webkit-tap-highlight-color: var(--ql-game-soft); }
+  button:focus-visible, a:focus-visible, summary:focus-visible { outline: 2px solid var(--ql-ring); outline-offset: 3px; }
+  button { font: inherit; }
+  button:disabled { cursor: not-allowed; }
+  .n-button { min-height: 44px; max-width: 100%; }
+  .n-input-number { width: 100%; }
+  .n-form-item { min-width: 0; }
+  .n-form-item-label { color: var(--ql-text-secondary); }
+  .n-input, .n-base-selection { min-width: 0; }
+  .n-base-selection-label, .n-input-wrapper { min-height: 40px; }
+}
+html.dark .ql-game-page, html.dark .ql-game-dialog {
+  --ql-game-black: var(--ql-bg-body);
+  --ql-game-white: var(--ql-text);
+  --ql-game-board: color-mix(in srgb, var(--ql-bg-muted) 50%, var(--ql-bg));
+  --ql-game-line: color-mix(in srgb, var(--ql-text-secondary) 40%, var(--ql-bg));
+  --ql-game-red: color-mix(in srgb, var(--ql-danger) 78%, var(--ql-text));
+}
+.ql-game-page { container: ql-game / inline-size; width: 100%; min-width: 0; max-width: 1480px; margin: 0 auto; padding: 8px; }
+.ql-panel { border: 1px solid var(--ql-border); border-radius: 8px; background: var(--ql-bg); min-width: 0; }
+.ql-panel-body { padding: 16px; }
+.ql-page-heading { display: flex; align-items: flex-start; justify-content: space-between; gap: 16px; flex-wrap: wrap; margin-bottom: 24px; }
+.ql-page-heading > div { min-width: 0; }
+.ql-page-heading h1 { margin: 4px 0 6px; display: flex; flex-wrap: wrap; align-items: center; gap: 10px; }
+.ql-page-heading p, .ql-muted { color: var(--ql-text-secondary); font-size: 13px; }
+.ql-eyebrow { color: var(--ql-text-secondary); font: 10px/1.6 'JetBrains Mono', monospace; letter-spacing: 1.6px; }
+.ql-actions { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; min-width: 0; }
+.ql-between { justify-content: space-between; }
+.ql-end { justify-content: flex-end; }
+.ql-section-heading { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 12px; margin-bottom: 16px; }
+.ql-section-heading h2 { display: flex; align-items: center; gap: 8px; }
+.ql-count { display: inline-block; padding: 1px 7px; border-radius: 4px; color: var(--ql-text-secondary); background: var(--ql-bg-muted); font: 12px/1.7 'JetBrains Mono', monospace; vertical-align: middle; }
+.ql-chip { border: 1px solid var(--ql-border); background: var(--ql-bg); border-radius: 4px; padding: 3px 8px; color: var(--ql-text-secondary); font-size: 11px; white-space: nowrap; }
+.ql-link-button, .ql-card-start { display: inline-flex; align-items: center; justify-content: center; gap: 12px; min-height: 44px; padding: 8px 14px; border: 1px solid var(--ql-border); border-radius: 8px; color: var(--ql-text); background: var(--ql-bg); font-size: 13px; }
+.ql-link-button:hover { border-color: var(--ql-primary); color: var(--ql-primary); }
+.ql-card-start { border-color: var(--ql-primary); background: var(--ql-game-soft); color: var(--ql-accent-foreground); }
+.ql-card-start:hover { background: var(--ql-accent); }
+.ql-back, .ql-text-link { display: inline-flex; align-items: center; min-height: 44px; color: var(--ql-primary); font-size: 13px; }
+.ql-search { width: min(100%, 260px); }
+.ql-status-dot { display: inline-block; flex: 0 0 7px; width: 7px; height: 7px; border-radius: 50%; background: var(--ql-success); }
+.ql-plaza-intro { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 24px; padding: 24px; margin-bottom: 20px; background: var(--ql-game-soft); }
+.ql-plaza-intro h2 { font-size: clamp(20px, 3cqi, 28px); margin: 8px 0; letter-spacing: -.5px; }
+.ql-plaza-intro p { color: var(--ql-text-secondary); font-size: 13px; max-width: 48em; }
+.ql-intro-note { display: flex; align-items: flex-start; gap: 10px; font-size: 13px; }
+.ql-intro-note .ql-status-dot { margin-top: 7px; }
+.ql-intro-note p { margin-top: 4px; font-size: 11px; }
+.ql-resume { padding: 16px; display: grid; gap: 12px; margin-bottom: 24px; }
+.ql-resume-list { display: grid; gap: 6px; flex: 1; min-width: 0; }
+.ql-resume-item { display: flex; flex-wrap: wrap; align-items: center; gap: 12px; min-height: 44px; color: var(--ql-text); padding: 8px 12px; border: 1px solid var(--ql-border); border-radius: 8px; font-size: 12px; }
+.ql-resume-item span:last-child { color: var(--ql-primary); margin-left: auto; }
+.ql-game-grid { display: grid; grid-template-columns: minmax(0, 1fr); gap: 16px; }
+.ql-game-card { overflow: hidden; display: flex; flex-direction: column; transition: border-color .15s; }
+.ql-game-card:hover { border-color: var(--ql-game-line); }
+.ql-artwork { display: block; width: 100%; height: auto; aspect-ratio: 18 / 11; border-bottom: 1px solid var(--ql-border); }
+.ql-game-card-body { padding: 20px; flex: 1; display: flex; flex-direction: column; }
+.ql-card-subtitle { color: var(--ql-primary); font-size: 12px; margin-top: 6px !important; }
+.ql-card-description { color: var(--ql-text-secondary); font-size: 13px; margin: 12px 0 16px !important; flex: 1; }
+.ql-card-meta { display: flex; flex-wrap: wrap; gap: 8px 16px; color: var(--ql-text-secondary); font-size: 12px; margin: 12px 0 16px; }
+.ql-game-card .ql-card-start { width: 100%; justify-content: space-between; }
+.ql-footnote { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px; color: var(--ql-text-secondary); font-size: 12px; margin-top: 16px; }
+.ql-feedback { margin: 12px 0; }
+.ql-feedback p { margin-bottom: 8px; }
+.ql-empty { padding: 64px 16px; }
+.ql-loading { padding: 20px 0; }
+.ql-detail-layout { display: grid; grid-template-columns: minmax(0, 1fr); gap: 20px; align-items: start; }
+.ql-rules { overflow: hidden; }
+.ql-rules h2 { font-size: 24px; margin: 8px 0; }
+.ql-rules p { color: var(--ql-text-secondary); font-size: 13px; }
+.ql-rules ol { padding-left: 20px; margin: 20px 0; }
+.ql-rules li { padding: 0 0 12px 4px; color: var(--ql-text-secondary); font-size: 13px; }
+.ql-rules li::marker { color: var(--ql-primary); font-family: 'JetBrains Mono', monospace; }
+.ql-setup { min-width: 0; display: grid; gap: 16px; }
+.ql-step { color: var(--ql-primary); font: 12px 'JetBrains Mono', monospace; padding-right: 8px; }
+.ql-form-grid { display: grid; grid-template-columns: minmax(0, 1fr); gap: 0 16px; }
+.ql-span-all { grid-column: 1 / -1; }
+.ql-capability-note { color: var(--ql-text-secondary); background: var(--ql-game-soft); border-radius: 8px; padding: 10px 12px; margin-bottom: 16px !important; font-size: 12px; }
+.ql-seat-config + .ql-seat-config { margin-top: 16px; padding-top: 20px; border-top: 1px solid var(--ql-border); }
+.ql-agent-preset { max-width: 200px; }
+.ql-start-bar { position: sticky; bottom: max(8px, env(safe-area-inset-bottom)); z-index: 5; display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 12px; padding: 16px; }
+.ql-avatar { flex-shrink: 0; display: block; }
+.ql-avatar-choice { padding: 3px; border: 1px solid var(--ql-border); border-radius: 8px; background: var(--ql-bg); cursor: pointer; }
+.ql-avatar-choice.selected { border-color: var(--ql-primary); outline: 1px solid var(--ql-primary); }
+.ql-agent-card { display: flex; flex-direction: column; gap: 16px; }
+.ql-agent-description { color: var(--ql-text-secondary); font-size: 13px; flex: 1; min-height: 48px; }
+.ql-agent-footer { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 8px; border-top: 1px solid var(--ql-border); padding-top: 12px; }
+.ql-game-dialog { container: ql-game / inline-size; width: min(640px, calc(100vw - 24px)) !important; border-radius: 8px !important; max-height: calc(100dvh - 32px); overflow: auto; overscroll-behavior: contain; }
+.ql-game-dialog > .n-card__content { min-width: 0; }
+.ql-dialog-small { width: min(440px, calc(100vw - 24px)) !important; }
+.ql-game-dialog p { margin-bottom: 16px; }
+.ql-error-text { color: var(--ql-danger); }
+.ql-match-page { background: var(--ql-bg-body); outline: none; }
+.ql-match-toolbar { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 12px; margin-bottom: 16px; }
+.ql-match-title { display: flex; flex-wrap: wrap; gap: 12px; align-items: center; min-width: 0; }
+.ql-match-title h1 { font-size: 20px; }
+.ql-match-title .ql-muted { font-size: 11px; }
+.ql-motion-toggle { display: inline-flex; align-items: center; gap: 8px; font-size: 12px; min-height: 44px; }
+.ql-turn-banner { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; border: 1px solid var(--ql-border); border-radius: 8px; background: var(--ql-bg); margin-bottom: 16px; padding: 12px 16px; }
+.ql-turn-banner.my-turn { background: var(--ql-game-soft); border-color: var(--ql-primary); }
+.ql-version { margin-left: auto; color: var(--ql-text-secondary); font-size: 11px; }
+.ql-match-layout { display: grid; grid-template-columns: minmax(0, 1fr); gap: 16px; align-items: start; }
+// 棋盘操作栏依赖粘性定位，父级不可引入新的溢出滚动容器。
+.ql-board-panel { padding: 12px; }
+.ql-board-caption, .ql-board-footer { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 8px; color: var(--ql-text-secondary); font-size: 11px; margin-bottom: 12px; }
+.ql-board-footer { border-top: 1px solid var(--ql-border); padding-top: 8px; margin: 16px 0 0; }
+.ql-board-footer .ql-muted { font-size: 11px; }
+.ql-board-controls { display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap; margin-top: 16px; position: sticky; bottom: 0; z-index: 4; background: var(--ql-bg); padding: 8px 0 max(8px, env(safe-area-inset-bottom)); }
+.ql-board-controls .ql-muted { font-size: 11px; max-width: 32em; }
+.ql-point-preview { display: flex; align-items: center; gap: 8px; min-width: 0; }
+.ql-point-loupe { width: 64px; height: 64px; flex: 0 0 64px; border: 1px solid var(--ql-border); border-radius: 8px; }
+.ql-gomoku { max-width: 560px; margin: 0 auto; min-width: 0; }
+.ql-gomoku-surface { width: 100%; position: relative; aspect-ratio: 1; }
+.ql-gomoku-svg { width: 100%; display: block; }
+.ql-gomoku-grid { position: absolute; inset: 2.272727%; display: grid; grid-template: repeat(15, 1fr) / repeat(15, 1fr); }
+.ql-intersection { display: grid; place-items: center; position: relative; padding: 0; background: none; border: 0; min-width: 0; min-height: 0; cursor: crosshair; touch-action: manipulation; }
+.ql-intersection:focus-visible { outline-offset: -2px !important; }
+.ql-stone { position: absolute; inset: 8%; border-radius: 50%; border: 1px solid var(--ql-game-line); display: grid; place-items: center; animation: ql-stone-in .16s ease-out; }
+.ql-stone.black { background: var(--ql-game-black); }
+.ql-stone.white { background: var(--ql-game-white); }
+.ql-stone.preview { opacity: .45; }
+.ql-last-move { width: 24%; height: 24%; background: var(--ql-primary); border: 1px solid var(--ql-game-white); border-radius: 1px; }
+.ql-crosshair { position: absolute; inset: 0; border: 2px solid var(--ql-primary); border-radius: 4px; pointer-events: none; }
+.ql-card-table { container: ql-table / inline-size; background: var(--ql-game-soft); padding: 12px; border: 1px solid var(--ql-border); border-radius: 8px; min-width: 0; }
+.ql-table-opponents { display: flex; justify-content: space-between; gap: 8px; }
+.ql-table-seat { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; min-width: 0; max-width: 49%; padding: 8px; background: var(--ql-bg); border: 1px solid var(--ql-border); border-radius: 8px; }
+.ql-table-seat > div { min-width: 0; }
+.ql-table-seat strong { display: block; max-width: 130px; font-size: 12px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ql-table-seat p { font-size: 11px; color: var(--ql-text-secondary); }
+.ql-table-seat.current { border-color: var(--ql-primary); }
+.ql-seat-turn { font-size: 10px; color: var(--ql-primary); }
+.ql-table-center { padding: 16px 0; min-height: 214px; }
+.ql-bottom-cards { display: flex; justify-content: center; align-items: center; gap: 12px; }
+.ql-mini-hand { display: flex; gap: 3px; }
+.ql-mini-hand .ql-playing-card { width: 28px; height: 40px; }
+.ql-playing-card { display: block; width: 68px; height: 96px; color: var(--ql-game-card-ink); flex-shrink: 0; }
+.ql-playing-card.red { color: var(--ql-game-red); }
+.ql-played-area { text-align: center; min-height: 138px; display: grid; grid-template-columns: minmax(0, 1fr); align-content: center; justify-items: center; padding-top: 12px; }
+.ql-played-area p { color: var(--ql-text-secondary); font-size: 11px; margin-bottom: 8px; }
+.ql-played-cards { display: flex; max-width: 100%; padding-right: 24px; overflow-x: auto; animation: ql-cards-in .2s ease-out; }
+.ql-played-cards .ql-playing-card { width: 44px; height: 62px; margin-right: -24px; }
+.ql-table-emblem { display: grid; place-items: center; width: 44px; height: 44px; border: 1px solid var(--ql-game-line); border-radius: 8px; font: 28px Georgia, serif; color: var(--ql-game-line); margin-bottom: 8px; transform: rotate(-8deg); }
+.ql-hand-heading { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; font-size: 12px; margin-bottom: 4px; }
+.ql-hand-heading .n-button { margin-left: auto; }
+.ql-hand-scroll { overflow-x: auto; overscroll-behavior-x: contain; padding: 18px 0 8px; scrollbar-width: thin; }
+.ql-hand { display: grid; grid-template-columns: repeat(var(--ql-hand-count), minmax(14px, 1fr)); min-width: calc(var(--ql-hand-count) * 14px + 54px); padding-right: 54px; min-height: 100px; }
+.ql-hand-card { padding: 0; border: 0; position: relative; width: 68px; height: 96px; border-radius: 6px; background: none; cursor: pointer; transition: transform .15s; touch-action: pan-x pan-y; user-select: none; }
+.ql-hand-card > .ql-playing-card { animation: ql-cards-in .22s ease-out; }
+.ql-hand-card.selected { transform: translateY(-14px); }
+.ql-hand-card.selected::after { content: ''; position: absolute; inset: 0; border: 2px solid var(--ql-primary); border-radius: 6px; pointer-events: none; }
+.ql-card-check { display: none; position: absolute; top: -11px; left: 2px; color: var(--ql-primary); font-size: 10px; }
+.ql-hand-card.selected .ql-card-check { display: block; }
+.ql-hand-scroll.expanded .ql-hand { display: grid; grid-template-columns: repeat(auto-fill, minmax(56px, 1fr)); gap: 18px 6px; min-width: 0; padding: 0 4px; }
+.ql-hand-scroll.expanded .ql-hand-card, .ql-hand-scroll.expanded .ql-playing-card { width: 56px; height: 80px; }
+.ql-selection-note { min-height: 38px; display: flex; align-items: center; justify-content: center; font-size: 11px; color: var(--ql-text-secondary); text-align: center; }
+.ql-card-actions { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 6px; position: sticky; bottom: 0; z-index: 4; background: var(--ql-bg); border-radius: 8px; padding: 6px 0 max(6px, env(safe-area-inset-bottom)); }
+.ql-card-actions .n-button { padding: 0 8px; }
+.ql-flight { max-width: 540px; margin: auto; min-width: 0; }
+.ql-flight-map { width: 100%; display: block; }
+.ql-plane { transition: transform .11s linear; cursor: pointer; }
+.ql-flight-legend { display: flex; flex-wrap: wrap; gap: 8px 16px; margin-top: 12px; font-size: 11px; }
+.ql-flight-legend span { display: flex; align-items: center; gap: 6px; min-width: 0; overflow-wrap: anywhere; }
+.ql-flight-legend i { width: 7px; height: 7px; flex: 0 0 7px; border-radius: 2px; }
+.ql-flight-feedback { background: var(--ql-game-soft); color: var(--ql-text); font-size: 12px; padding: 8px 12px; border-radius: 8px; margin-top: 12px !important; }
+.ql-flight-status { display: flex; flex-wrap: wrap; align-items: center; gap: 12px; margin: 16px 0; }
+.ql-flight-status .n-button { margin-left: auto; }
+.ql-flight-status .ql-muted { font-size: 11px; }
+.ql-dice { width: 48px; height: 48px; flex-shrink: 0; }
+.ql-dice.rolling { animation: ql-dice-roll .15s ease 3; }
+.ql-plane-options { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
+.ql-plane-option { padding: 8px; min-height: 48px; border: 1px solid var(--ql-game-line); background: var(--ql-bg); border-radius: 8px; color: var(--ql-text); text-align: left; cursor: pointer; }
+.ql-plane-option strong, .ql-plane-option span { display: block; font-size: 12px; }
+.ql-plane-option span { font-size: 10px; color: var(--ql-text-secondary); }
+.ql-plane-option:disabled { opacity: .55; }
+.ql-plane-option.selected { border-color: var(--ql-primary); outline: 1px solid var(--ql-primary); background: var(--ql-game-soft); }
+.ql-mobile-activity summary { display: flex; justify-content: space-between; align-items: center; min-height: 48px; padding: 12px 16px; cursor: pointer; font-weight: 600; }
+.ql-mobile-activity summary span { font-size: 11px; color: var(--ql-text-secondary); }
+.ql-desktop-activity { display: none; }
+.ql-activity-block { padding: 16px; border-bottom: 1px solid var(--ql-border); }
+.ql-activity-block > h3 { margin-bottom: 12px; }
+.ql-activity-block > p { color: var(--ql-text-secondary); font-size: 12px; }
+.ql-participant { display: flex; align-items: center; gap: 8px; padding: 8px 0; }
+.ql-participant > div { flex: 1; min-width: 0; }
+.ql-participant strong { font-size: 12px; overflow-wrap: anywhere; }
+.ql-participant p { color: var(--ql-text-secondary); font-size: 11px; }
+.ql-participant.current strong { color: var(--ql-primary); }
+.ql-job-status { display: flex; align-items: center; gap: 8px; margin-bottom: 8px; font-size: 12px; }
+.ql-job-status .mono { margin-left: auto; }
+.ql-source { font-size: 10px; margin-top: 12px; padding: 6px 8px; background: var(--ql-bg-muted); border-radius: 4px; color: var(--ql-text-secondary); overflow-wrap: anywhere; }
+.ql-move-list { list-style: none; margin: 0; padding: 0; max-height: 320px; overflow-y: auto; overscroll-behavior: contain; }
+.ql-move-list li { display: flex; gap: 10px; padding: 12px 0; border-bottom: 1px solid var(--ql-border); }
+.ql-move-list li > div { min-width: 0; }
+.ql-move-number { color: var(--ql-text-secondary); font-size: 10px; padding-top: 3px; }
+.ql-move-list strong { font-size: 12px; }
+.ql-move-list p { font-size: 12px; color: var(--ql-text-secondary); }
+.ql-move-list .ql-muted { font-size: 10px; }
+.ql-sidebar-footer { padding: 12px 16px; }
+.ql-sidebar-footer p { font-size: 11px; }
+.ql-result { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 16px; padding: 24px; margin-bottom: 16px; background: var(--ql-game-soft); }
+.ql-result p { color: var(--ql-text-secondary); font-size: 12px; margin-top: 8px; }
+.ql-match-page:fullscreen, .ql-immersive { width: 100%; max-width: none; height: 100dvh; overflow-y: auto; overscroll-behavior: contain; background: var(--ql-bg-body); padding: max(12px, env(safe-area-inset-top)) max(12px, env(safe-area-inset-right)) max(12px, env(safe-area-inset-bottom)) max(12px, env(safe-area-inset-left)); }
+.ql-immersive { position: fixed; inset: 0; z-index: 2100; }
+.ql-history-list { display: grid; gap: 12px; }
+.ql-history-row { padding: 16px; display: flex; flex-wrap: wrap; align-items: center; gap: 16px; }
+.ql-history-game { display: flex; gap: 12px; align-items: center; min-width: 0; }
+.ql-history-game > div { min-width: 0; }
+.ql-game-glyph { display: grid; place-items: center; width: 44px; height: 44px; flex: 0 0 44px; border: 1px solid var(--ql-border); border-radius: 8px; color: var(--ql-primary); background: var(--ql-game-soft); font-size: 20px; }
+.ql-history-game h3 { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; }
+.ql-history-summary { flex: 1 1 180px; min-width: 0; }
+.ql-history-summary strong { font-size: 13px; }
+.ql-truncate { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; max-width: min(100%, 260px); }
+.ql-filter-select { max-width: 180px; }
+.ql-replay-dialog { width: min(860px, calc(100vw - 24px)) !important; }
+.ql-replay-meta { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 8px; margin-bottom: 16px; }
+.ql-replay-meta span { font-size: 12px; color: var(--ql-text-secondary); }
+.ql-replay-current { margin: 16px 0; border-left: 3px solid var(--ql-primary); background: var(--ql-game-soft); border-radius: 4px; padding: 12px; }
+.ql-replay-current p { margin: 4px 0 !important; }
+.ql-replay-timeline summary { cursor: pointer; min-height: 44px; padding: 10px 0; font-weight: 600; }
+.ql-replay-timeline .ql-move-list { max-height: 220px; }
+.ql-replay-timeline li { padding: 0; }
+.ql-timeline-step { display: flex; gap: 12px; width: 100%; padding: 10px; min-height: 44px; color: var(--ql-text); text-align: left; background: var(--ql-bg); border: 0; border-left: 2px solid var(--ql-border); cursor: pointer; }
+.ql-timeline-step > span:last-child { min-width: 0; overflow-wrap: anywhere; }
+.ql-timeline-step.selected { border-left-color: var(--ql-primary); background: var(--ql-game-soft); }
+.ql-timeline-text { display: block; font-size: 12px; }
+.ql-replay-controls { display: grid; gap: 14px; position: sticky; bottom: -1px; z-index: 5; padding: 16px 0 max(12px, env(safe-area-inset-bottom)); background: var(--ql-bg); border-top: 1px solid var(--ql-border); margin-top: 16px; }
+.ql-replay-controls .ql-actions { justify-content: center; }
+.ql-playback-speed { width: 82px; }
+// 候选分布仅表达选择概率；进度条显式消费主题，深浅模式均不依赖浏览器默认色。
+.ql-decision-panel { margin-top: 16px; }
+.ql-decision-panel code { overflow-wrap: anywhere; white-space: pre-wrap; }
+.ql-decision-panel summary { min-height: 44px; padding: 10px 0; cursor: pointer; }
+.ql-decision-answer { display: grid; gap: 8px; padding: 16px 0; border-bottom: 1px solid var(--ql-border); }
+.ql-decision-answer p { margin: 0; }
+.ql-probabilities { display: grid; gap: 8px; list-style: none; padding: 0; margin: 0; }
+.ql-probabilities li { display: grid; grid-template-columns: minmax(2em, auto) minmax(0, 1fr) 4.5em; align-items: center; gap: 8px; font-size: 12px; }
+.ql-probabilities li > span { overflow-wrap: anywhere; }
+.ql-probabilities li > span:last-child { text-align: right; font-variant-numeric: tabular-nums; }
+.ql-probabilities progress { appearance: none; width: 100%; height: 8px; border: 0; border-radius: 4px; overflow: hidden; background: var(--ql-bg-muted); color: var(--ql-primary); }
+.ql-probabilities progress::-webkit-progress-bar { background: var(--ql-bg-muted); }
+.ql-probabilities progress::-webkit-progress-value { background: var(--ql-primary); }
+.ql-probabilities progress::-moz-progress-bar { background: var(--ql-primary); }
+.ql-metric-grid { display: grid; grid-template-columns: minmax(0, 1fr); gap: 12px; margin-bottom: 20px; }
+.ql-metric { padding: 16px; min-width: 0; }
+.ql-metric strong { display: block; font: clamp(18px, 4cqi, 24px)/1.6 'JetBrains Mono', monospace; color: var(--ql-text); overflow-wrap: anywhere; }
+.ql-metric span { color: var(--ql-text-secondary); font-size: 11px; }
+.ql-data-scroll { overflow-x: auto; max-width: 100%; overscroll-behavior-x: contain; }
+.ql-data-table { width: 100%; border-collapse: collapse; min-width: 720px; text-align: left; font-size: 12px; }
+.ql-data-table th { color: var(--ql-text-secondary); background: var(--ql-bg-muted); font-weight: 500; white-space: nowrap; }
+.ql-data-table th, .ql-data-table td { padding: 12px 16px; border-bottom: 1px solid var(--ql-border); }
+.ql-data-table td { max-width: 320px; overflow-wrap: anywhere; }
+.ql-data-table tbody tr:hover { background: var(--ql-game-soft); }
+.ql-model-mobile { display: grid; gap: 12px; }
+.ql-model-desktop { display: none; }
+.ql-call-message { font-size: 11px; color: var(--ql-text-secondary); margin-top: 4px !important; }
+.ql-call-record { padding: 16px 0; }
+.ql-call-details { display: grid; grid-template-columns: minmax(0, 1fr); gap: 12px; margin: 0; }
+.ql-call-details > div { min-width: 0; }
+.ql-call-details dt { color: var(--ql-text-secondary); font-size: 11px; }
+.ql-call-details dd { margin: 2px 0 0; font-size: 12px; overflow-wrap: anywhere; }
+.ql-admin-layout { display: grid; grid-template-columns: minmax(0, 1fr); gap: 20px; }
+@container ql-game (min-width: 380px) {
+  .ql-metric-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .ql-call-details { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}
+@container ql-game (min-width: 550px) {
+  .ql-game-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .ql-form-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .ql-resume { grid-template-columns: 180px minmax(0, 1fr); align-items: center; }
+  .ql-board-panel { padding: 20px; }
+  .ql-plane-options { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+  .ql-model-mobile { display: none; }
+  .ql-model-desktop { display: block; }
+}
+@container ql-game (min-width: 900px) {
+  .ql-game-grid { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+  .ql-detail-layout { grid-template-columns: minmax(240px, .85fr) minmax(0, 1.8fr); }
+  .ql-rules { position: sticky; top: 16px; }
+  .ql-match-layout { grid-template-columns: minmax(0, 1fr) 280px; }
+  .ql-mobile-activity { display: none; }
+  .ql-desktop-activity { display: block; }
+  .ql-metric-grid { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+  .ql-admin-layout { grid-template-columns: minmax(0, 1fr) 300px; }
+}
+@container ql-table (min-width: 500px) {
+  .ql-table-center { min-height: 250px; }
+  .ql-table-seat { min-width: 150px; }
+  .ql-table-seat strong { font-size: 14px; }
+  .ql-card-actions { max-width: 420px; margin: 0 auto; }
+  .ql-played-cards .ql-playing-card { width: 56px; height: 80px; margin-right: -24px; }
+}
+@container ql-game (max-width: 360px) {
+  .ql-board-panel, .ql-card-table { padding: 8px; }
+  .ql-board-controls > .ql-actions { width: 100%; justify-content: flex-end; }
+  .ql-turn-banner { padding: 10px; }
+  .ql-start-bar > .n-button { width: 100%; }
+  .ql-bottom-cards { gap: 8px; }
+  .ql-game-dialog .n-card__content { padding: 0 12px 12px; }
+}
+@media (min-width: 768px) and (pointer: fine) {
+  .ql-game-page { padding: 16px; }
+  .ql-game-page .n-button, .ql-game-dialog .n-button { min-height: 32px; }
+  .ql-game-page .n-base-selection-label, .ql-game-page .n-input-wrapper { min-height: 32px; }
+  .ql-link-button, .ql-card-start { min-height: 36px; }
+}
+@media (pointer: coarse) {
+  .ql-game-page .n-button, .ql-game-dialog .n-button, .ql-link-button, .ql-card-start { min-height: 44px; }
+  .ql-avatar-choice { min-width: 44px; min-height: 44px; }
+}
+@media (max-height: 480px) and (orientation: landscape) {
+  .ql-match-toolbar { margin-bottom: 8px; }
+  .ql-board-controls { margin-top: 8px; }
+  .ql-point-loupe { width: 44px; height: 44px; flex-basis: 44px; }
+  .ql-replay-controls { gap: 6px; padding-top: 6px; }
+}
+@keyframes ql-stone-in { from { transform: scale(.75); opacity: .5; } to { transform: scale(1); opacity: 1; } }
+@keyframes ql-cards-in { from { transform: translateY(8px); opacity: .4; } to { transform: translateY(0); opacity: 1; } }
+@keyframes ql-dice-roll { 0%, 100% { transform: rotate(-8deg); } 50% { transform: rotate(8deg); } }
+.ql-reduced-motion *, .ql-reduced-motion *::before, .ql-reduced-motion *::after { animation: none !important; transition: none !important; scroll-behavior: auto !important; }
+@media (prefers-reduced-motion: reduce) {
+  .ql-game-page *, .ql-game-dialog * { animation: none !important; transition: none !important; scroll-behavior: auto !important; }
+}

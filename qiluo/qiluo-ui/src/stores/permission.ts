@@ -3,8 +3,7 @@
 // getRouters 返回一份菜单树，两处轻量消费：
 //   1) sidebarMenus —— 原始树直接供侧边菜单渲染（渲染时跳过 hidden）
 //   2) filterAsyncRouter —— 单次递归映射为 vue-router 路由树并 addRoute
-import Layout from '@/layout/index.vue'
-import ParentView from '@/layout/ParentView.vue'
+// 布局与 store 相互引用，注册时使用懒加载避免模块初始化循环。
 import { getRouters } from '@/api/login'
 import { resetRouter } from '@/router'
 import type { MenuItem } from '@/types/api'
@@ -29,7 +28,7 @@ function loadView(component?: string): RouteRecordRaw['component'] {
 function filterAsyncRouter(menus: MenuItem[]): RouteRecordRaw[] {
   const routes: RouteRecordRaw[] = []
   for (const menu of menus) {
-    if (menu.hidden) continue
+    // hidden 仅控制菜单展示；已经后端授权的详情和对局页仍须注册路由。
     // 外链菜单（http/https 开头）：仅保留在侧边菜单中（由侧边栏以 <a target="_blank"> 渲染），不注册为路由
     if (/^https?:\/\//i.test(menu.path)) continue
     // vue-router 5 的 RouteRecordRaw 为严格判别联合：
@@ -45,9 +44,9 @@ function filterAsyncRouter(menus: MenuItem[]): RouteRecordRaw[] {
     // 三分支特判：Layout/ParentView 为布局层协议名，不能落入 viewModules 查找
     const component =
       menu.component === 'Layout'
-        ? Layout
+        ? () => import('@/layout/index.vue')
         : menu.component === 'ParentView'
-          ? ParentView
+          ? () => import('@/layout/ParentView.vue')
           : loadView(menu.component)
     const children = menu.children?.length ? filterAsyncRouter(menu.children) : undefined
 

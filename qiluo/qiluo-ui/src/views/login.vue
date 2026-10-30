@@ -28,9 +28,11 @@ const captchaOpening = ref(false)
 const formRef = ref<FormInst | null>(null)
 const captchaRef = ref<InstanceType<typeof CaptchaPanel> | null>(null)
 const loading = ref(false)
+/** 开发模拟身份只在 mock 构建分支提供，生产表单不预填口令。 */
+const mockMode = import.meta.env.DEV && import.meta.env.MODE === 'mock'
 const model = reactive({
-  username: 'admin',
-  password: 'admin123',
+  username: mockMode ? 'mock-player' : '',
+  password: mockMode ? 'mock123' : '',
 })
 
 const rules: FormRules = {
@@ -130,10 +132,14 @@ onMounted(() => {
           <img class="brand-mark" :src="logoUrl" alt="QiLuo" />
           <div class="brand-text">
             <h1 class="brand-title">{{ siteStore.siteName }}</h1>
-            <p class="brand-sub mono">QILUO ADMIN CONSOLE</p>
+            <p class="brand-sub mono">QILUO AI GAMES</p>
           </div>
         </div>
 
+        <n-alert v-if="mockMode" type="info" :show-icon="false" style="margin-bottom: 16px">
+          模拟环境 · 不连接真实模型<br />
+          体验账号：mock-player / mock-admin，密码：mock123
+        </n-alert>
         <n-form
           ref="formRef"
           :model="model"
@@ -143,7 +149,7 @@ onMounted(() => {
           @submit.prevent="handleLogin"
         >
           <n-form-item path="username">
-            <n-input v-model:value="model.username" placeholder="账号" :input-props="{ autocomplete: 'username' }">
+            <n-input v-model:value="model.username" placeholder="账号" :input-props="{ autocomplete: 'username', 'aria-label': '账号' }">
               <template #prefix>
                 <n-icon :component="PersonOutline" :size="16" />
               </template>
@@ -155,7 +161,7 @@ onMounted(() => {
               type="password"
               show-password-on="click"
               placeholder="密码"
-              :input-props="{ autocomplete: 'current-password' }"
+              :input-props="{ autocomplete: 'current-password', 'aria-label': '密码' }"
               @keydown.enter="handleLogin"
             >
               <template #prefix>
@@ -176,7 +182,7 @@ onMounted(() => {
           <a class="register-link" @click="router.push('/register')">立即注册</a>
         </p>
 
-        <p class="login-foot mono">© QILUO · 轻量管理系统框架</p>
+        <p class="login-foot mono">© QILUO · 与 AI 棋逢对手</p>
       </div>
 
       <!-- 验证码弹窗：表单校验通过后弹出；mask-closable=false 防误触；右上关闭=取消本次验证

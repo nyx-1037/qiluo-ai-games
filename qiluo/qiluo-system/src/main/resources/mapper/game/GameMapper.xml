@@ -1,0 +1,91 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "https://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.qiluo.system.game.mapper.GameMapper">
+  <resultMap id="payload" type="com.qiluo.system.game.domain.GameRows$Payload">
+    <id property="id" column="id"/><result property="userId" column="user_id"/>
+    <result property="matchId" column="match_id"/><result property="commandId" column="command_id"/>
+    <result property="createTime" column="create_time"/><result property="updateTime" column="update_time"/>
+  </resultMap>
+  <resultMap id="match" type="com.qiluo.system.game.domain.GameRows$Match">
+    <id property="id" column="id"/><result property="userId" column="user_id"/>
+    <result property="gameType" column="game_type"/><result property="commandId" column="command_id"/>
+    <result property="createTime" column="create_time"/><result property="updateTime" column="update_time"/>
+  </resultMap>
+  <resultMap id="job" type="com.qiluo.system.game.domain.GameRows$Job">
+    <id property="id" column="id"/><result property="userId" column="user_id"/>
+    <result property="matchId" column="match_id"/><result property="leaseUntil" column="lease_until"/>
+    <result property="seat" column="seat" javaType="java.lang.Integer"/>
+    <result property="kind" column="kind"/><result property="requestKey" column="request_key"/>
+    <result property="createTime" column="create_time"/><result property="updateTime" column="update_time"/>
+  </resultMap>
+  <resultMap id="usage" type="com.qiluo.system.game.domain.GameRows$Usage">
+    <result property="userId" column="user_id"/><result property="usageDate" column="usage_date"/>
+  </resultMap>
+  <sql id="active">('QUEUED','ANALYZING','DECIDING')</sql>
+  <!-- 业务时间统一使用 UTC；不依赖部署数据库的会话时区。 -->
+  <select id="models" resultMap="payload">SELECT * FROM game_model_config ORDER BY id</select>
+  <select id="model" resultMap="payload">SELECT * FROM game_model_config WHERE id=#{id}</select>
+  <!-- 复用已迁移的固定配置行作为默认组合的事务互斥点，不新增字段或固定管理员 ID。 -->
+  <select id="lockModelDefaults" resultType="long">SELECT config_id FROM sys_config WHERE config_key='sys.game.quota' ORDER BY config_id LIMIT 1 FOR UPDATE</select>
+  <update id="clearOtherDefaults">
+    UPDATE game_model_config SET payload=JSON_SET(payload,'$.defaultModel',CAST('false' AS JSON)),
+      version=version+1,update_time=UTC_TIMESTAMP()
+    WHERE id &lt;&gt; #{id} AND JSON_UNQUOTE(JSON_EXTRACT(payload,'$.kind'))=#{kind}
+      AND JSON_UNQUOTE(JSON_EXTRACT(payload,'$.defaultModel'))='true'
+  </update>
+  <insert id="insertModel" useGeneratedKeys="true" keyProperty="id">
+    INSERT INTO game_model_config(payload,credential,version,create_time,update_time)
+    VALUES(#{payload},#{credential},0,UTC_TIMESTAMP(),UTC_TIMESTAMP())
+  </insert>
+  <update id="updateModel">UPDATE game_model_config SET payload=#{payload},credential=#{credential},version=version+1,update_time=UTC_TIMESTAMP() WHERE id=#{id} AND version=#{version}</update>
+  <delete id="deleteModel">DELETE FROM game_model_config WHERE id=#{id}</delete>
+  <select id="agents" resultMap="payload">SELECT * FROM game_agent WHERE user_id=#{owner} ORDER BY id LIMIT 200</select>
+  <insert id="insertAgent" useGeneratedKeys="true" keyProperty="id">INSERT INTO game_agent(user_id,payload,create_time,update_time) VALUES(#{userId},#{payload},UTC_TIMESTAMP(),UTC_TIMESTAMP())</insert>
+  <update id="updateAgent">UPDATE game_agent SET payload=#{payload},update_time=UTC_TIMESTAMP() WHERE id=#{id} AND user_id=#{userId}</update>
+  <delete id="deleteAgent">DELETE FROM game_agent WHERE id=#{id} AND user_id=#{owner}</delete>
+  <select id="match" resultMap="match">SELECT * FROM game_match WHERE id=#{id} AND user_id=#{owner}</select>
+  <select id="lockMatch" resultMap="match">SELECT * FROM game_match WHERE id=#{id} AND user_id=#{owner} FOR UPDATE</select>
+  <select id="created" resultMap="match">SELECT * FROM game_match WHERE user_id=#{owner} AND command_id=#{command}</select>
+  <select id="matches" resultMap="match">SELECT * FROM game_match WHERE user_id=#{owner} ORDER BY update_time DESC LIMIT 100</select>
+  <insert id="insertMatch">INSERT INTO game_match(id,user_id,command_id,game_type,status,version,payload,create_time,update_time) VALUES(#{id},#{userId},#{commandId},#{gameType},#{status},0,#{payload},#{createTime},#{updateTime})</insert>
+  <update id="casMatch">UPDATE game_match SET status=#{status},payload=#{payload},version=version+1,update_time=#{updateTime} WHERE id=#{id} AND user_id=#{userId} AND version=#{version} AND status='PLAYING'</update>
+  <select id="moves" resultMap="payload">SELECT * FROM game_move WHERE match_id=#{matchId} ORDER BY seq</select>
+  <select id="command" resultMap="payload">SELECT * FROM game_move WHERE match_id=#{matchId} AND command_id=#{command}</select>
+  <insert id="insertMove" useGeneratedKeys="true" keyProperty="id">INSERT INTO game_move(match_id,seq,command_id,payload,create_time) VALUES(#{matchId},#{seq},#{commandId},#{payload},#{createTime})</insert>
+  <select id="job" resultMap="job">SELECT * FROM game_ai_job WHERE id=#{id}</select>
+  <select id="lockJob" resultMap="job">SELECT * FROM game_ai_job WHERE id=#{id} FOR UPDATE</select>
+  <select id="latestJob" resultMap="job">SELECT * FROM game_ai_job WHERE match_id=#{matchId} ORDER BY version DESC LIMIT 1</select>
+  <select id="turnJob" resultMap="job">SELECT * FROM game_ai_job WHERE match_id=#{matchId} AND version=#{version} AND seat=#{seat} AND kind='DECISION'</select>
+  <!-- 单个过期任务每次恢复，不在循环内发 SQL，也不重新发起付费调用。 -->
+  <select id="expiredJob" resultMap="job">SELECT * FROM game_ai_job WHERE phase IN <include refid="active"/> AND lease_until &lt;= UTC_TIMESTAMP() ORDER BY lease_until LIMIT 1</select>
+  <select id="activeJobs" resultType="int">SELECT COUNT(*) FROM game_ai_job WHERE user_id=#{owner} AND phase IN <include refid="active"/></select>
+  <!-- 管理员固定测试也占用户并发；崩溃遗留请求超过总期限后不永久占槽，费用仍保守保留。 -->
+  <select id="activeTests" resultType="int">SELECT COUNT(*) FROM game_ai_call WHERE user_id=#{owner} AND match_id IS NULL AND create_time &gt;=#{since} AND JSON_UNQUOTE(JSON_EXTRACT(payload,'$.status'))='PENDING'</select>
+  <insert id="insertJob">INSERT INTO game_ai_job(id,match_id,user_id,version,seat,kind,request_key,phase,payload,lease_until,create_time,update_time) VALUES(#{id},#{matchId},#{userId},#{version},#{seat,jdbcType=INTEGER},#{kind},#{requestKey},#{phase},#{payload},#{leaseUntil},#{createTime},#{updateTime})</insert>
+  <select id="requestJob" resultMap="job">SELECT j.* FROM game_ai_job j JOIN game_match m ON m.id=j.match_id AND m.user_id=j.user_id WHERE m.user_id=#{owner} AND j.match_id=#{matchId} AND j.kind=#{kind} AND j.request_key=#{requestKey}</select>
+  <!-- 正文每个提交序号唯一；不在动作快照中复制历史全文。 -->
+  <insert id="insertAdventureContent" useGeneratedKeys="true" keyProperty="id">INSERT INTO game_adventure_content(match_id,seq,payload,create_time) VALUES(#{matchId},#{seq},#{payload},#{createTime})</insert>
+  <select id="adventureContent" resultMap="payload">SELECT c.* FROM game_adventure_content c JOIN game_match m ON m.id=c.match_id WHERE m.user_id=#{owner} AND m.game_type='ADVENTURE' AND c.match_id=#{matchId} AND c.seq &gt; #{afterSeq} ORDER BY c.seq LIMIT #{limit}</select>
+  <delete id="cleanupAdventureContent">DELETE FROM game_adventure_content WHERE match_id IN (<include refid="oldMatches"/>)</delete>
+  <update id="claimJob">UPDATE game_ai_job SET phase='ANALYZING',update_time=UTC_TIMESTAMP() WHERE id=#{id} AND phase='QUEUED' AND lease_until &gt; UTC_TIMESTAMP()</update>
+  <update id="updateJob">UPDATE game_ai_job SET phase=#{phase},payload=#{payload},update_time=UTC_TIMESTAMP() WHERE id=#{id} AND phase IN <include refid="active"/></update>
+  <!-- 固定用户行是跨日期、跨节点的串行点；锁顺序始终为用户、日账本、对局、任务。 -->
+  <select id="lockOwner" resultType="long">SELECT user_id FROM sys_user WHERE user_id=#{owner} AND del_flag='0' AND status='0' FOR UPDATE</select>
+  <insert id="ensureUsage">INSERT INTO game_ai_usage_daily(user_id,usage_date,calls,tokens) VALUES(#{owner},#{date},0,0) ON DUPLICATE KEY UPDATE user_id=user_id</insert>
+  <select id="lockUsage" resultMap="usage">SELECT * FROM game_ai_usage_daily WHERE user_id=#{owner} AND usage_date=#{date} FOR UPDATE</select>
+  <select id="usage" resultMap="usage">SELECT * FROM game_ai_usage_daily WHERE user_id=#{owner} AND usage_date=#{date}</select>
+  <update id="adjustUsage">UPDATE game_ai_usage_daily SET calls=calls+#{calls},tokens=tokens+#{tokens} WHERE user_id=#{owner} AND usage_date=#{date} AND calls+#{calls} &gt;= 0 AND tokens+#{tokens} &gt;= 0</update>
+  <!-- 请求前拒绝记录只供审计，不计入真实调用 RPM；在途未知记录仍保守占额。 -->
+  <select id="recentCalls" resultType="int">SELECT COUNT(*) FROM game_ai_call WHERE user_id=#{owner} AND create_time &gt;=#{since} AND COALESCE(JSON_UNQUOTE(JSON_EXTRACT(payload,'$.status')),'PENDING') &lt;&gt; 'REJECTED'</select>
+  <insert id="insertCall" useGeneratedKeys="true" keyProperty="id">INSERT INTO game_ai_call(user_id,match_id,payload,create_time) VALUES(#{userId},#{matchId},#{payload},#{createTime})</insert>
+  <update id="updateCall">UPDATE game_ai_call SET payload=#{payload} WHERE id=#{id} AND user_id=#{userId} AND JSON_UNQUOTE(JSON_EXTRACT(payload,'$.status'))='PENDING'</update>
+  <select id="calls" resultMap="payload">SELECT * FROM game_ai_call ORDER BY id DESC LIMIT 500</select>
+  <!-- 配额直读数据库，不使用配置缓存；写入后由业务层在提交后失效既有缓存。 -->
+  <select id="quota" resultType="string">SELECT config_value FROM sys_config WHERE config_key='sys.game.quota' LIMIT 1</select>
+  <update id="updateQuota">UPDATE sys_config SET config_value=#{payload},update_time=UTC_TIMESTAMP() WHERE config_key='sys.game.quota'</update>
+  <sql id="oldMatches">SELECT m.id FROM game_match m WHERE m.status IN ('FINISHED','ABANDONED') AND m.update_time &lt; #{cutoff} AND NOT EXISTS(SELECT 1 FROM game_ai_job j WHERE j.match_id=m.id AND j.phase IN <include refid="active"/>)</sql>
+  <delete id="cleanupMoves">DELETE FROM game_move WHERE match_id IN (<include refid="oldMatches"/>)</delete>
+  <delete id="cleanupJobs">DELETE FROM game_ai_job WHERE phase NOT IN <include refid="active"/> AND match_id IN (SELECT id FROM game_match WHERE status IN ('FINISHED','ABANDONED') AND update_time &lt; #{cutoff})</delete>
+  <delete id="cleanupMatches">DELETE m FROM game_match m WHERE m.status IN ('FINISHED','ABANDONED') AND m.update_time &lt; #{cutoff} AND NOT EXISTS(SELECT 1 FROM game_ai_job j WHERE j.match_id=m.id AND j.phase IN <include refid="active"/>)</delete>
+  <delete id="cleanupCalls">DELETE c FROM game_ai_call c WHERE c.create_time &lt; #{cutoff} AND c.create_time &lt; UTC_DATE() AND NOT EXISTS(SELECT 1 FROM game_ai_job j WHERE j.match_id=c.match_id AND j.phase IN <include refid="active"/>)</delete>
+</mapper>

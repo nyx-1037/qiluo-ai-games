@@ -1,0 +1,171 @@
+// 原创海湾材料色集中从现有语义 token 派生；无页面硬编码色，随项目日夜主题变化。
+.ql-monopoly-skin {
+  --mn-paper: color-mix(in srgb, var(--ql-warning) 4%, var(--ql-bg));
+  --mn-land: color-mix(in srgb, var(--ql-success) 10%, var(--ql-bg));
+  --mn-water: color-mix(in srgb, var(--ql-primary) 14%, var(--ql-bg));
+  --mn-water-ink: color-mix(in srgb, var(--ql-primary) 70%, var(--ql-text));
+  --mn-green: color-mix(in srgb, var(--ql-success) 68%, var(--ql-text));
+  --mn-roof: color-mix(in srgb, var(--ql-danger) 62%, var(--ql-warning));
+  --mn-sand: color-mix(in srgb, var(--ql-warning) 24%, var(--ql-bg));
+  --mn-gold: color-mix(in srgb, var(--ql-warning) 62%, var(--ql-text));
+  --mn-face: color-mix(in srgb, var(--ql-bg) 95%, var(--ql-warning));
+  --mn-side: color-mix(in srgb, var(--ql-text-secondary) 25%, var(--ql-bg));
+  --mn-depth: var(--ql-text);
+  --mn-shadow: color-mix(in srgb, var(--ql-text) 14%, transparent);
+  --mn-line: color-mix(in srgb, var(--ql-text-secondary) 30%, var(--ql-bg));
+  --mn-group-0: color-mix(in srgb, var(--ql-warning) 48%, var(--ql-text-secondary));
+  --mn-group-1: color-mix(in srgb, var(--ql-primary) 65%, var(--ql-bg));
+  --mn-group-2: color-mix(in srgb, var(--ql-danger) 55%, var(--ql-primary));
+  --mn-group-3: color-mix(in srgb, var(--ql-warning) 72%, var(--ql-danger));
+  --mn-group-4: var(--ql-danger);
+  --mn-group-5: color-mix(in srgb, var(--ql-warning) 80%, var(--ql-success));
+  --mn-group-6: var(--mn-green);
+  --mn-group-7: color-mix(in srgb, var(--ql-primary) 70%, var(--ql-text));
+  color: var(--ql-text);
+  @for $group from 0 through 7 { [data-group='#{$group}'] { --mn-district: var(--mn-group-#{$group}); } }
+  @for $seat from 0 through 3 { [data-seat='#{$seat}'] { --mn-seat: var(--ql-game-team-#{$seat}, var(--ql-primary)); } }
+}
+.ql-monopoly-city { display: block; width: 100%; height: auto; max-height: 390px; }
+.ql-monopoly-city.ql-artwork { max-height: none; background: var(--mn-paper); }
+.ql-monopoly-icon { display: block; flex-shrink: 0; width: 36px; height: 36px; }
+.ql-monopoly {
+  container: ql-monopoly / inline-size;
+  min-width: 0;
+  font-size: 14px;
+  line-height: 1.55;
+  font-variant-numeric: tabular-nums;
+  *, *::before, *::after { box-sizing: border-box; }
+  button, input, select { font: inherit; color: var(--ql-text); }
+  button, select, input:not([type='checkbox']) { min-height: 44px; border: 1px solid var(--mn-line); border-radius: 8px; background: var(--mn-face); padding: 8px 12px; }
+  button { cursor: pointer; touch-action: manipulation; overflow-wrap: anywhere; }
+  button:hover:not(:disabled), button[aria-pressed='true'] { border-color: var(--ql-primary); background: var(--mn-land); }
+  button:disabled { cursor: not-allowed; opacity: .55; }
+  button:focus-visible, input:focus-visible, select:focus-visible, [tabindex]:focus-visible { outline: 3px solid var(--ql-ring); outline-offset: 2px; }
+  button.mn-primary { background: var(--ql-primary); border-color: var(--ql-primary); color: var(--ql-primary-foreground, var(--ql-bg)); }
+  button.mn-primary:hover:not(:disabled) { background: var(--mn-green); }
+  button.mn-danger { border-color: var(--ql-danger); color: var(--ql-danger); }
+  h2 { font-size: 24px; font-weight: 600; letter-spacing: 2px; }
+  h3 { font-size: 17px; margin: 0; }
+  h4 { font-size: 14px; margin: 0; }
+  p { margin: 0; }
+  small { display: block; font-size: 11px; color: var(--ql-text-secondary); }
+  fieldset { border: 0; padding: 0; margin: 0; min-width: 0; }
+  input:not([type='checkbox']), select { width: 100%; min-width: 0; }
+  input[type='checkbox'] { width: 19px; height: 19px; flex: 0 0 19px; accent-color: var(--ql-primary); }
+  .mn-heading, .mn-line { display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap; }
+  .mn-heading { margin-bottom: 8px; }
+  .mn-kicker { font-size: 10px; letter-spacing: 1.6px; color: var(--ql-text-secondary); }
+  .mn-muted { font-size: 12px; color: var(--ql-text-secondary); }
+  .mn-badge { display: inline-flex; border-radius: 20px; border: 1px solid var(--mn-line); background: var(--mn-paper); padding: 5px 12px; font-size: 12px; }
+  .mn-panel { min-width: 0; border: 1px solid var(--mn-line); border-radius: 12px; padding: 16px; background: var(--mn-paper); display: grid; gap: 12px; align-content: start; }
+  .mn-notice { border-left: 3px solid var(--mn-gold); background: var(--mn-land); padding: 12px; border-radius: 4px; font-size: 12px; }
+  .mn-players { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; margin: 16px 0; }
+  .mn-player { display: flex; align-items: center; gap: 8px; padding: 10px; text-align: left; border-bottom: 3px solid var(--mn-seat); min-width: 0; background: var(--mn-face); }
+  .mn-player > span { min-width: 0; }
+  .mn-player strong { display: block; font-size: 12px; overflow-wrap: anywhere; }
+  .mn-player .ql-monopoly-icon { width: 32px; height: 36px; }
+  .mn-player.current { outline: 2px solid var(--mn-seat); outline-offset: -2px; }
+  .mn-player.bankrupt { opacity: .65; }
+  .mn-cash { font-size: 17px; display: block; }
+  .mn-layout { display: grid; grid-template-columns: minmax(0, 1fr); gap: 18px; align-items: start; }
+  .mn-map-column, .mn-decision-column { display: grid; gap: 14px; min-width: 0; align-content: start; }
+  .mn-map-tabs, .mn-actions { display: flex; gap: 8px; flex-wrap: wrap; }
+  .mn-map-tabs button { flex: 1; padding: 8px 6px; }
+  .mn-route { padding: 14px; background: var(--mn-water); border-radius: 12px; display: grid; gap: 8px; }
+  .mn-route .ql-monopoly-city { max-height: 200px; }
+  .mn-route h3 { margin-bottom: 6px; }
+  .mn-route-tile { display: flex; align-items: center; gap: 10px; text-align: left; }
+  .mn-route-tile > span { flex: 1; }
+  .mn-route-tile strong { font-size: 13px; }
+  .mn-route-tile.selected { border-color: var(--ql-primary); }
+  // 手机上默认路线；完整地图采用可键盘滚动容器，不压缩 44px 命中目标。
+  .mn-map-scroll { display: none; overflow: auto; max-width: 100%; padding: 4px 4px 14px; overscroll-behavior: contain; border-radius: 12px; }
+  .mn-map-scroll.mn-map-forced { display: block; }
+  .mn-board { display: grid; grid-template-columns: 112px repeat(9, minmax(56px, 1fr)) 112px; grid-template-rows: 130px repeat(9, 62px) 130px; gap: 3px; padding: 5px; min-width: 768px; width: 100%; border: 1px solid var(--mn-line); border-radius: 14px; background: var(--mn-line); box-shadow: 0 6px 0 var(--mn-side), 0 12px 16px var(--mn-shadow); }
+  .mn-city-center { grid-area: 2 / 2 / 11 / 11; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 12px; padding: 20px; text-align: center; background: var(--mn-paper); overflow: hidden; }
+  .mn-city-center .ql-monopoly-city { filter: drop-shadow(0 7px 4px var(--mn-shadow)); }
+  .mn-city-center h3 { font-size: clamp(15px, 2cqi, 22px); letter-spacing: 2px; }
+  .mn-city-center p { font-size: 12px; color: var(--ql-text-secondary); }
+  .mn-center-cards { display: flex; align-items: center; gap: 10px; font-size: 11px; }
+  .mn-center-cards .ql-monopoly-icon { width: 42px; height: 48px; }
+  .mn-tile { position: relative; display: flex; align-items: center; flex-direction: column; justify-content: flex-start; gap: 1px; padding: 3px 2px 0; min-width: 44px; min-height: 44px; border: 0; border-radius: 3px; box-shadow: inset 0 3px 0 var(--mn-district, var(--mn-land)); font-size: 11px; line-height: 1.25; text-align: center; }
+  .mn-tile.selected { outline: 2px solid var(--ql-primary); outline-offset: -2px; background: var(--mn-land); }
+  .mn-tile.corner { background: var(--mn-land); }
+  .mn-tile.mortgaged { background: repeating-linear-gradient(135deg, var(--mn-paper), var(--mn-paper) 7px, var(--mn-land) 7px, var(--mn-land) 9px); }
+  .mn-tile > .ql-monopoly-icon { width: 30px; height: 30px; filter: drop-shadow(0 2px 1px var(--mn-shadow)); }
+  .mn-tile strong { width: 100%; display: grid; place-items: center; min-height: 26px; font-size: 11px; font-weight: 600; overflow-wrap: anywhere; }
+  .mn-tile-top { display: flex; justify-content: space-between; align-items: center; width: 100%; min-height: 13px; font-size: 9px; padding: 0 2px; }
+  .mn-tile-number { color: var(--ql-text-secondary); }
+  .mn-owner { border-bottom: 2px solid var(--mn-seat); color: var(--ql-text); }
+  .mn-tile-price { font-size: 11px; }
+  .mn-tile-level { font-size: 10px; color: var(--ql-text-secondary); }
+  // 棋子占专属一行，不覆盖地价、文字或所有者标记。同格最多四枚。
+  .mn-tile-tokens { display: flex; justify-content: center; min-height: 18px; width: 100%; margin-top: auto; background: var(--mn-land); border-radius: 3px; }
+  .mn-token { display: block; width: 18px; height: 18px; border-bottom: 2px solid var(--mn-seat); }
+  .mn-token .ql-monopoly-icon { width: 100%; height: 100%; }
+  .mn-tile.edge-side { display: grid; grid-template-columns: 1fr 1fr; grid-template-rows: 11px 15px 12px 18px; column-gap: 2px; row-gap: 0; }
+  .mn-tile.edge-side > .ql-monopoly-icon { display: none; }
+  .mn-tile.edge-side > .mn-tile-top, .mn-tile.edge-side > strong, .mn-tile.edge-side > .mn-tile-tokens { grid-column: 1 / -1; min-height: 0; }
+  .mn-tile.edge-side > strong { white-space: nowrap; font-size: 11px; }
+  .mn-tile.edge-side > .mn-tile-tokens { grid-row: 4; }
+  .mn-dice-row { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; padding: 10px 2px; }
+  .mn-dice-row > .mn-muted { margin-left: auto; }
+  .mn-die .ql-monopoly-icon { width: 42px; height: 46px; }
+  .mn-assets .mn-line label { font-size: 12px; display: flex; align-items: center; gap: 8px; }
+  .mn-assets select { width: auto; max-width: 170px; }
+  .mn-asset-chips { display: flex; flex-wrap: wrap; gap: 8px; }
+  .mn-asset-chips button { border-left: 4px solid var(--mn-district, var(--mn-side)); font-size: 12px; text-align: left; }
+  .mn-deed-list { display: grid; grid-template-columns: minmax(0, 1fr); gap: 8px; }
+  .mn-deed-list button { display: flex; align-items: center; justify-content: space-between; gap: 12px; text-align: left; border-left: 4px solid var(--mn-district, var(--mn-side)); }
+  .mn-deed-heading { display: flex; align-items: center; gap: 14px; border-bottom: 4px solid var(--mn-district, var(--mn-side)); padding-bottom: 12px; }
+  .mn-deed-heading .ql-monopoly-icon { width: 64px; height: 64px; }
+  .mn-deed-heading p { font-size: 12px; color: var(--ql-text-secondary); }
+  .mn-kv { margin: 0; display: grid; gap: 0; font-size: 12px; }
+  .mn-kv > div { display: flex; justify-content: space-between; gap: 12px; border-bottom: 1px solid var(--mn-line); padding: 8px 0; }
+  .mn-kv dt { color: var(--ql-text-secondary); }
+  .mn-kv dd { margin: 0; text-align: right; overflow-wrap: anywhere; }
+  .mn-rents { width: 100%; border-collapse: collapse; font-size: 12px; }
+  .mn-rents caption { text-align: left; font-weight: 600; margin-bottom: 8px; }
+  .mn-rents th, .mn-rents td { padding: 5px 8px; border-bottom: 1px solid var(--mn-line); text-align: left; font-weight: 400; }
+  .mn-rents td, .mn-rents thead th:last-child { text-align: right; }
+  .mn-rents .current { background: var(--mn-land); }
+  .mn-deed-actions { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
+  .mn-deed-actions button { width: 100%; font-size: 12px; padding: 8px 4px; }
+  .mn-deed-actions small { margin-top: 4px; }
+  .mn-decision { border-top: 4px solid var(--mn-green); }
+  .mn-decision form { display: grid; gap: 10px; }
+  .mn-field { display: grid; gap: 6px; font-size: 12px; margin-bottom: 8px; }
+  .mn-field input { font-size: 16px; }
+  .mn-error { color: var(--ql-danger); font-size: 13px; }
+  .mn-debt { padding: 12px; border-radius: 6px; background: var(--mn-sand); display: grid; gap: 8px; }
+  .mn-confirmation { border-color: var(--ql-danger); }
+  .mn-trade { grid-column: 1 / -1; }
+  .mn-trade-form { display: grid; gap: 14px; }
+  .mn-trade-sides { display: grid; grid-template-columns: minmax(0, 1fr); gap: 14px; }
+  .mn-trade-side { min-width: 0; padding: 12px; border: 1px solid var(--mn-line); border-radius: 8px; background: var(--mn-face); }
+  .mn-trade-side h4 { margin-bottom: 8px; }
+  .mn-check { display: flex; align-items: center; gap: 10px; min-height: 44px; padding: 6px 0; cursor: pointer; }
+  .mn-check span { min-width: 0; overflow-wrap: anywhere; }
+  .mn-effects { margin-top: 18px; padding: 16px; border-top: 1px solid var(--mn-line); }
+  .mn-effects ol { padding-left: 20px; margin: 8px 0 0; font-size: 12px; color: var(--ql-text-secondary); }
+  .mn-effects li { margin-bottom: 5px; }
+  .mn-confirmed { animation: mn-confirmed .65s ease-out; }
+  .mn-dice-confirmed { animation: mn-dice-confirmed .55s ease-out; }
+}
+@container ql-monopoly (min-width: 560px) {
+  .ql-monopoly .mn-players { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+  .ql-monopoly .mn-decision-column, .ql-monopoly .mn-deed-list, .ql-monopoly .mn-trade-sides { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .ql-monopoly .mn-confirmation { grid-column: 1 / -1; }
+}
+@container ql-monopoly (min-width: 790px) {
+  .ql-monopoly .mn-route { display: none; }
+  .ql-monopoly .mn-map-scroll { display: block; }
+}
+@container ql-monopoly (min-width: 1120px) {
+  .ql-monopoly .mn-layout { grid-template-columns: minmax(0, 1fr) 300px; }
+  .ql-monopoly .mn-decision-column { grid-template-columns: minmax(0, 1fr); }
+}
+@keyframes mn-confirmed { 0%, 100% { transform: translateY(0); } 40% { transform: translateY(-5px); } }
+@keyframes mn-dice-confirmed { 0%, 100% { transform: rotate(0); } 30% { transform: rotate(-10deg); } 65% { transform: rotate(8deg); } }
+.mn-reduced *, .mn-reduced *::before, .mn-reduced *::after { animation: none !important; transition: none !important; }
+@media (prefers-reduced-motion: reduce) { .ql-monopoly * { animation: none !important; transition: none !important; scroll-behavior: auto !important; } }

@@ -1,0 +1,374 @@
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { gameQuotaBounds, type CreateMatch, type GameAction, type GameAgent, type GameCall, type GameCatalog, type GameMatch, type GameModel, type GameQuota, type GameReplay, type GameType, type MatchSettings } from '../src/types/game'
+import type { MenuItem } from '../src/types/api'
+import type { AdventureMatch } from '../src/types/adventure'
+import { seedAgents, seedModels, seedQuota, type Scenario } from '../src/mocks/fixtures'
+import { createGameMockService } from '../src/mocks/service'
+import { modelInput } from '../src/mocks/validation'
+import type { MockResponse } from '../src/mocks/protocol'
+
+let service: ReturnType<typeof createGameMockService>
+let admin: string
+let player: string
+let sequence = 0
+const data = <T>(response: MockResponse): T => {
+  expect(response.status, response.body.msg).toBe(200)
+  expect(response.body).toMatchObject({ code: 200, simulated: true })
+  return response.body.data as T
+}
+const request = (method: string, path: string, body?: unknown, token = player) => service.handle({ method, path: `/dev-api${path}`, body, authorization: `Bearer ${token}` })
+const login = (username: string) => String(service.handle({ method: 'POST', path: '/dev-api/login', body: { username, password: 'mock123' } }).body.token)
+const config = (gameType: GameType = 'GOMOKU', firstPlayer: CreateMatch['firstPlayer'] = 'HUMAN'): CreateMatch => ({
+  commandId: `create-${sequence++}`, gameType, agents: seedAgents().slice(0, gameType === 'DOUDIZHU' ? 2 : 1), firstPlayer,
+  mode: 'HYBRID', reasoningEffort: '', thinkingEnabled: false,
+})
+const create = (gameType: GameType = 'GOMOKU', firstPlayer: CreateMatch['firstPlayer'] = 'HUMAN', token = player) => data<GameMatch>(request('POST', '/game/matches', config(gameType, firstPlayer), token))
+const get = (match: GameMatch, token = player) => data<GameMatch>(request('GET', `/game/matches/${match.id}`, undefined, token))
+const ai = (match: GameMatch, token = player) => data<GameMatch>(request('POST', `/game/matches/${match.id}/ai-turns`, { expectedVersion: match.version }, token))
+const act = (match: GameMatch, action: GameAction, token = player) => data<GameMatch>(request('POST', `/game/matches/${match.id}/actions`, { commandId: `action-${match.version}`, expectedVersion: match.version, action }, token))
+const scenario = (scene: Scenario | 'reset', token = player) => data(request('POST', '/__mock/scenario', { scenario: scene }, token))
+const preferences = (match: GameMatch): MatchSettings => ({ commandId: `settings-${match.version}`, expectedVersion: match.version, mode: 'TEXT_ONLY', reasoningEffort: '', thinkingEnabled: false })
+const settings = (match: GameMatch, input: unknown = preferences(match)) => request('POST', `/game/matches/${match.id}/settings`, input)
+const calls = () => data<GameCall[]>(request('GET', '/monitor/gameAi/calls', undefined, admin))
+const finish = (match: GameMatch) => data<GameMatch>(request('POST', `/game/matches/${match.id}/abandon`))
+const replay = (match: GameMatch) => data<GameReplay>(request('GET', `/game/matches/${match.id}/replay`))
+const modelPayload = (model: GameModel) => Object.fromEntries(Object.entries(model).filter(([key]) => key !== 'simulated'))
+
+beforeEach(() => {
+  vi.useFakeTimers()
+  vi.setSystemTime(new Date('2026-01-01T12:00:00Z'))
+  service = createGameMockService({ random: () => 0.5 })
+  admin = login('mock-admin')
+  player = login('mock-player')
+})
+afterEach(() => { service.dispose(); expect(vi.getTimerCount()).toBe(0); vi.useRealTimers(); vi.restoreAllMocks() })
+
+describe('模拟认证、路由与隔离', () => {
+  it('匿名站点可读、错误口令和伪造身份拒绝、登出失效', () => {
+    expect(service.handle({ method: 'GET', path: '/dev-api/site/config' }).body).toMatchObject({ captchaEnabled: false, registerEnabled: false })
+    expect(service.handle({ method: 'POST', path: '/dev-api/login', body: { username: 'mock-admin', password: '错误' } }).status).toBe(401)
+    expect(request('GET', '/getInfo', undefined, 'mock-admin').status).toBe(401)
+    expect(request('GET', '/getInfo').body).toMatchObject({ roles: ['game_player'], user: { userName: 'mock-player' } })
+    expect(request('GET', '/getInfo', undefined, admin).body).toMatchObject({ roles: ['admin'], permissions: ['*:*:*'] })
+    request('POST', '/logout')
+    expect(request('GET', '/getInfo').status).toBe(401)
+  })
+  it('详情与对局为隐藏授权菜单，管理菜单和接口仅管理员可见', () => {
+    const routes = data<MenuItem[]>(request('GET', '/getRouters'))
+    expect(routes.map((item) => item.path)).toEqual(['/game'])
+    expect(routes[0]!.children!.map((item) => [item.path, item.hidden])).toEqual([['plaza', false], ['detail/:gameType', true], ['play/:id', true], ['adventure/create', true], ['adventure/play/:id', true], ['agents', false], ['history', false]])
+    expect(data<MenuItem[]>(request('GET', '/getRouters', undefined, admin)).map((item) => item.path)).toEqual(['/game', '/system', '/monitor'])
+    for (const path of ['/system/gameModel', '/monitor/gameAi/calls', '/monitor/gameAi/quota', '/dashboard/screen']) expect(request('GET', path).status).toBe(403)
+  })
+  it('未知路径和错误方法明确失败，绝不透传', () => {
+    for (const [method, path] of [['GET', '/not-real'], ['POST', '/game/catalog'], ['GET', '/game/matches/x/unknown'], ['GET', '/system/user/list']]) expect(request(method!, path!, undefined, '').status).toBe(404)
+  })
+  it('公告已读与统计按用户隔离', () => {
+    expect(data(request('GET', '/dashboard/home'))).toMatchObject({ fileStats: [], unreadNoticeCount: 1 })
+    expect(data(request('GET', '/dashboard/notices'))).toMatchObject({ unread: 1, list: [{ readFlag: false }] })
+    data(request('POST', '/dashboard/notices/read/1'))
+    expect(data(request('GET', '/dashboard/home'))).toMatchObject({ unreadNoticeCount: 0 })
+    expect(data(request('GET', '/dashboard/home', undefined, admin))).toMatchObject({ unreadNoticeCount: 1 })
+    expect(request('POST', '/dashboard/notices/read/404').status).toBe(404)
+    data(request('POST', '/dashboard/notices/read-all', undefined, admin))
+    expect(data(request('GET', '/dashboard/screen', undefined, admin))).toMatchObject({ tableCount: 0, tableTotalSize: 0, userCount: 2 })
+  })
+  it('跨用户对局全部入口拒绝；响应副本、插件实例隔离；重登录续局', () => {
+    const match = create()
+    for (const suffix of ['', '/updates', '/replay']) expect(request('GET', `/game/matches/${match.id}${suffix}`, undefined, admin).status).toBe(404)
+    for (const suffix of ['settings', 'actions', 'ai-turns', 'abandon']) expect(request('POST', `/game/matches/${match.id}/${suffix}`, {}, admin).status).toBe(404)
+    expect(data<GameMatch[]>(request('GET', '/game/matches', undefined, admin))).toEqual([])
+    match.state.board![0]![0] = 9
+    expect(get(match).state.board![0]![0]).toBe(0)
+    const second = createGameMockService()
+    expect(second.handle({ method: 'GET', path: '/dev-api/getInfo', authorization: `Bearer ${player}` }).status).toBe(401)
+    second.dispose()
+    player = login('mock-player')
+    expect(get(match).id).toBe(match.id)
+  })
+})
+
+describe('文字冒险统一路由与混合列表', () => {
+  const adventure = (commandId: string, token = player) => data<AdventureMatch>(request('POST', '/game/adventures', {
+    commandId, scriptId: 'HARBOR', world: { name: '雾港来信', genre: 'MYSTERY', role: '调查员', lore: '在虚构的港口寻找失落的来信。', exclusions: '' },
+    length: 'SHORT', textModelId: null, useModel: false,
+  }, token))
+  it('鉴权后分流并在列表合并，重复创建与跨类型命令碰撞安全', () => {
+    const board = create('XIANGQI')
+    const story = adventure('story-create')
+    expect(adventure('story-create').id).toBe(story.id)
+    const records = data<(GameMatch | AdventureMatch)[]>(request('GET', '/game/matches'))
+    expect(records.map(record => record.id)).toEqual(expect.arrayContaining([board.id, story.id]))
+    expect(records).toHaveLength(2)
+    expect(request('POST', '/game/matches', { ...config(), commandId: 'story-create' }).status).toBe(409)
+    expect(request('POST', '/game/matches', { ...config(), gameType: 'ADVENTURE', agents: [] }).status).toBe(400)
+    expect(service.handle({ method: 'GET', path: `/game/adventures/${story.id}` }).status).toBe(401)
+    expect(request('GET', `/game/adventures/${story.id}`, undefined, admin).status).toBe(404)
+    expect(request('GET', `/game/matches/${story.id}`).status).toBe(404)
+  })
+  it('只重置当前用户的冒险，不删除其他用户存档', () => {
+    const mine = adventure('my-story')
+    const other = adventure('other-story', admin)
+    scenario('reset')
+    expect(request('GET', `/game/adventures/${mine.id}`).status).toBe(404)
+    expect(data<AdventureMatch>(request('GET', `/game/adventures/${other.id}`, undefined, admin)).id).toBe(other.id)
+  })
+  it('保留正文游标参数，阅读和刷新不会产生模型费用', () => {
+    const story = adventure('read-story')
+    const before = calls().length
+    const first = data<{ items: { seq: number }[]; nextSeq: number; hasMore: boolean }>(request('GET', `/game/adventures/${story.id}/content?afterSeq=-1&limit=1`))
+    expect(first.items.length).toBeLessThanOrEqual(1)
+    const next = data<{ items: { seq: number }[] }>(request('GET', `/game/adventures/${story.id}/content?afterSeq=${first.nextSeq}&limit=1`))
+    expect(next.items.every(item => item.seq > first.nextSeq)).toBe(true)
+    data(request('GET', `/game/adventures/${story.id}/updates`))
+    expect(calls()).toHaveLength(before)
+  })
+})
+
+describe('能力、默认模型与输入契约', () => {
+  it('catalog、match具有同一规则版本；模型按开放状态过滤并隐藏端点凭证', () => {
+    const catalog = data<GameCatalog[]>(request('GET', '/game/catalog'))
+    expect(catalog.map((game) => game.type)).toEqual(['XIANGQI', 'GOMOKU', 'DOUDIZHU', 'AEROPLANE', 'MONOPOLY', 'ADVENTURE'])
+    for (const game of catalog) if (game.type !== 'ADVENTURE') expect(create(game.type).ruleVersion).toBe(game.ruleVersion)
+    expect(request('GET', '/game/catalog/UNKNOWN').status).toBe(404)
+    const available = data<GameModel[]>(request('GET', '/game/models'))
+    expect(available).toHaveLength(4)
+    expect(new Set(available.map((model) => model.thinkingType))).toEqual(new Set(['NONE', 'REASONING_EFFORT', 'ENABLE_THINKING']))
+    for (const model of available) { expect(model.credential).toBe(''); expect(model.baseUrl).toBe(''); expect(model.reasoningEfforts).toBeInstanceOf(Array) }
+  })
+  it('智能体CRUD、描述缺省归一化及40/500字边界', () => {
+    const input = { ...seedAgents()[0], id: undefined, description: undefined }
+    const agent = data<GameAgent>(request('POST', '/game/agents', input))
+    expect(agent).toMatchObject({ id: 4, description: '' })
+    expect(data<GameAgent[]>(request('GET', '/game/agents', undefined, admin))).toHaveLength(3)
+    expect(data<GameAgent>(request('PUT', '/game/agents', { ...agent, name: '新'.repeat(40), description: '述'.repeat(500) })).name).toHaveLength(40)
+    for (const patch of [{ name: '新'.repeat(41) }, { description: '述'.repeat(501) }, { avatar: '<svg>' }, { difficulty: 0 }, { textModelId: 5 }]) expect(request('PUT', '/game/agents', { ...agent, ...patch }).status).toBe(400)
+    data(request('DELETE', `/game/agents/${agent.id}`))
+    expect(request('PUT', '/game/agents', agent).status).toBe(404)
+  })
+  it('模型CRUD保留能力、掩码和版本，固定测试拒绝自定义输入', () => {
+    const input = { ...seedModels()[0]!, defaultModel: false, credential: '公开模拟标记' }
+    const model = data<GameModel>(request('POST', '/system/gameModel', input, admin))
+    expect(model.id).toBe(6)
+    expect(model.credential).toBe('******')
+    expect(JSON.stringify(request('GET', '/system/gameModel', undefined, admin))).not.toContain(input.credential)
+    expect(request('POST', `/system/gameModel/${model.id}/test`, { prompt: '不允许' }, admin).status).toBe(400)
+    expect(request('POST', `/system/gameModel/${model.id}/test`, {}, admin).body.msg).toContain('未联网')
+    const updated = data<GameModel>(request('PUT', '/system/gameModel', { ...modelPayload(model), enabled: false }, admin))
+    expect(updated.version).toBe(model.version! + 1)
+    expect(request('PUT', '/system/gameModel', modelPayload(model), admin).status).toBe(409)
+    expect(data<GameModel[]>(request('GET', '/game/models')).some((item) => item.id === model.id)).toBe(false)
+    expect(calls()[0]).toMatchObject({ simulated: true, provider: 'OPENAI', status: 'SUCCESS', estimated: false, actualRequest: true, actualModelKnown: true })
+    data(request('DELETE', `/system/gameModel/${model.id}`, undefined, admin))
+    expect(request('POST', `/system/gameModel/${model.id}/test`, {}, admin).status).toBe(404)
+  })
+  it('模型能力兼容缺省，拒绝重复等级、未声明默认、超额预算和非法协议', () => {
+    const original = seedModels()[0]!
+    expect(modelInput({ ...original, temperature: null, reasoningEfforts: null, defaultModel: null }, original)).toMatchObject({ temperature: 0.7, reasoningEfforts: ['minimal', 'low', 'high'], defaultModel: true })
+    expect(modelInput({ ...original, reasoningEffort: undefined }).reasoningEffort).toBe('')
+    for (const patch of [{ reasoningEfforts: ['low', 'low'] }, { reasoningEffort: 'medium' }, { temperature: 2.1 }, { thinkingBudget: 1 }, { maxTokens: 15 }, { contextTokens: 255 }, { timeoutSeconds: 41 }, { defaultModel: true, enabled: false }, { provider: 'TYPESAFE' }, { extra: 1 }]) expect(() => modelInput({ ...original, ...patch })).toThrow()
+    expect(() => modelInput({ ...seedModels()[2], thinkingBudget: 2049 })).toThrow()
+    expect(() => modelInput({ ...seedModels()[1], temperature: 1 })).toThrow()
+    expect(() => modelInput({ ...seedModels()[1], thinkingType: 'ENABLE_THINKING' })).toThrow()
+  })
+  it('同类默认唯一、空编号只选默认；显式失效编号不切换到别的模型', () => {
+    const alternative = seedModels()[2]!
+    data(request('PUT', '/system/gameModel', { ...alternative, defaultModel: true }, admin))
+    const available = data<GameModel[]>(request('GET', '/game/models'))
+    expect(available.filter((model) => model.kind === 'TEXT' && model.defaultModel).map((model) => model.id)).toEqual([3])
+    const input = { ...config('GOMOKU', 'AI'), mode: 'TEXT_ONLY', agents: [{ ...seedAgents()[2], textModelId: null, decisionModelId: null }] }
+    const match = data<GameMatch>(request('POST', '/game/matches', input))
+    ai(match); vi.runAllTimers()
+    expect(calls()[0]!.requestedModel).toBe('simulated-thinking')
+    scenario('no-default')
+    const none = data<GameMatch>(request('POST', '/game/matches', { ...input, commandId: `new-${sequence++}` }))
+    ai(none); vi.runAllTimers()
+    expect(get(none).job?.source).toBe('LOCAL')
+    expect(calls()).toHaveLength(1)
+    const explicit = data<GameMatch>(request('POST', '/game/matches', { ...input, commandId: `new-${sequence++}`, agents: [{ ...input.agents[0], textModelId: 1 }] }))
+    data(request('DELETE', '/system/gameModel/1', undefined, admin))
+    ai(explicit); vi.runAllTimers()
+    expect(get(explicit).job?.source).toBe('LOCAL')
+    expect(calls()).toHaveLength(1)
+  })
+})
+
+describe('设置、幂等、版本与回合边界', () => {
+  it('设置返回完整对局，命令幂等，缺字段/旧版本/MOVE/在途拒绝', () => {
+    let match = create('GOMOKU', 'AI')
+    const input = preferences(match)
+    expect(settings(match, { ...input, commandId: undefined }).status).toBe(400)
+    expect(settings(match, { ...input, expectedVersion: undefined }).status).toBe(400)
+    match = data<GameMatch>(settings(match, { ...input, reasoningEffort: undefined }))
+    expect(match).toMatchObject({ version: 1, mode: 'TEXT_ONLY', reasoningEffort: '' })
+    expect(data<GameMatch>(settings(match, input)).version).toBe(1)
+    expect(settings(match, { ...input, commandId: 'stale' }).status).toBe(409)
+    ai(match)
+    expect(settings(match).status).toBe(409)
+    scenario('near-win')
+    const plane = create('AEROPLANE')
+    expect(settings(plane).status).toBe(409)
+  })
+  it('设置可替换所有席位但不能改变人数、越权引用或使用停用模型', () => {
+    let match = create('DOUDIZHU')
+    for (const agents of [[], [seedAgents()[0]], [{ ...seedAgents()[0], id: 99 }, seedAgents()[1]], [{ ...seedAgents()[0], textModelId: 5 }, seedAgents()[1]]]) expect(settings(match, { ...preferences(match), agents }).status).not.toBe(200)
+    const agents = seedAgents().slice(0, 2).map((agent) => ({ ...agent, name: `更新${agent.name}`, description: undefined }))
+    match = data<GameMatch>(settings(match, { ...preferences(match), agents }))
+    expect(match.seats.filter((seat) => !seat.human).map((seat) => seat.name)).toEqual(agents.map((agent) => agent.name))
+    const before = match.seats
+    match = data<GameMatch>(settings(match))
+    expect(match.seats).toEqual(before)
+    const records = replay(finish(match))
+    expect(records.events.map((event) => [event.eventType, event.configVersion])).toEqual([['INITIAL', 0], ['SETTINGS', 1], ['SETTINGS', 2], ['ABANDON', 2]])
+    expect(records.frames[1]).toEqual(records.frames[0])
+  })
+  it('开局/动作重复编号不重执行，新编号陈旧版本409且非法命令编号400', () => {
+    const input = config()
+    let match = data<GameMatch>(request('POST', '/game/matches', input))
+    expect(data<GameMatch>(request('POST', '/game/matches', { ...input, firstPlayer: 'AI' })).id).toBe(match.id)
+    const action = { commandId: 'once', expectedVersion: 0, action: { type: 'PLACE', row: 7, col: 7 } }
+    match = data<GameMatch>(request('POST', `/game/matches/${match.id}/actions`, action))
+    expect(data<GameMatch>(request('POST', `/game/matches/${match.id}/actions`, { ...action, action: { type: 'PLACE', row: 7, col: 8 } }))).toEqual(match)
+    expect(request('POST', `/game/matches/${match.id}/actions`, { ...action, commandId: 'stale' }).status).toBe(409)
+    for (const commandId of ['', '中文', 'has.dot', 'a'.repeat(65)]) expect(request('POST', '/game/matches', { ...config(), commandId }).status).toBe(400)
+    expect(match.moves).toHaveLength(1)
+  })
+})
+
+describe('主动任务、计量与清理', () => {
+  it('GET纯查询，同版本任务不重复；混合链路两阶段独立计量', () => {
+    const match = create('GOMOKU', 'AI')
+    for (let i = 0; i < 4; i += 1) expect(data<GameMatch>(request('GET', `/game/matches/${match.id}/updates?afterSeq=0`))).toEqual(match)
+    vi.advanceTimersByTime(60000)
+    expect(get(match).version).toBe(0); expect(calls()).toEqual([])
+    const queued = ai(match)
+    for (let i = 0; i < 8; i += 1) expect(ai(match)).toEqual(queued)
+    vi.advanceTimersByTime(250)
+    expect(get(match).job?.phase).toBe('ANALYZING')
+    expect(calls()[0]).toMatchObject({ status: 'PENDING', estimated: true, actualModelKnown: false, configVersion: 0, jobId: queued.job!.id })
+    expect(calls()[0]!.actualRequest).toBeUndefined()
+    vi.advanceTimersByTime(500)
+    expect(get(match).job?.phase).toBe('DECIDING'); expect(calls()).toHaveLength(2)
+    vi.advanceTimersByTime(750)
+    expect(get(match)).toMatchObject({ version: 1, job: { phase: 'COMPLETED', source: 'HYBRID' } })
+    expect(ai(match)).toEqual(get(match))
+    expect(calls().map((call) => call.requestedModel)).toEqual(['simulated-text', 'simulated-decision'])
+    expect(calls().every((call) => call.actualRequest === true && call.estimated === false && !!call.requestId)).toBe(true)
+    vi.advanceTimersByTime(60000)
+    expect(get(match).version).toBe(1)
+    const detail = replay(finish(get(match))).decisions[0]!
+    expect(detail.seq).toBe(1)
+    expect(detail.detail.text?.summary).toContain('模拟策略摘要')
+    expect(Object.values(detail.detail.decision!.probabilities!).reduce((sum, value) => sum + value, 0)).toBeCloseTo(1)
+  })
+  it.each<Scenario>(['normal', 'slow', 'timeout', 'invalid', 'quota', 'offline', 'estimated', 'model-alias'])('场景 %s 无网络、合法落子、计量真实语义明确', (scene) => {
+    const fetch = vi.spyOn(globalThis, 'fetch').mockRejectedValue(new Error('测试禁止联网'))
+    scenario(scene)
+    const match = create('GOMOKU', 'AI')
+    ai(match); vi.runAllTimers()
+    expect(get(match).job?.phase).toBe(['timeout', 'invalid', 'quota', 'offline'].includes(scene) ? 'FALLBACK' : 'COMPLETED')
+    expect(get(match).state.board!.flat().filter(Boolean)).toHaveLength(1)
+    if (scene === 'quota') expect(calls()).toEqual([])
+    if (scene === 'estimated') expect(calls()[0]).toMatchObject({ actualRequest: true, estimated: true, actualModelKnown: false })
+    if (scene === 'model-alias') expect(calls()[0]).toMatchObject({ requestedModel: 'simulated-text', model: 'simulated-text-resolved', actualModelKnown: true })
+    expect(fetch).not.toHaveBeenCalled()
+  })
+  it('唯一掷骰和飞机动作规则直达不消费模型额度', () => {
+    const match = create('AEROPLANE', 'AI')
+    ai(match); vi.runAllTimers()
+    expect(get(match).job?.source).toBe('RULE_DIRECT'); expect(calls()).toEqual([])
+    scenario('near-loss')
+    const next = create('AEROPLANE')
+    ai(next); vi.runAllTimers()
+    expect(get(next).status).toBe('FINISHED'); expect(calls()).toEqual([])
+  })
+  it('重登录恢复任务，放弃保留已发调用计量并取消定时器；重置只清理自己', () => {
+    const other = create('GOMOKU', 'AI', admin)
+    const match = create('GOMOKU', 'AI')
+    const job = ai(match).job!
+    ai(other, admin); vi.advanceTimersByTime(250)
+    player = login('mock-player')
+    expect(get(match).job?.id).toBe(job.id)
+    expect(finish(match).job?.phase).toBe('CANCELLED')
+    expect(calls().find((call) => call.userName === 'mock-player')).toMatchObject({ actualRequest: true, estimated: true, status: 'CANCELLED' })
+    scenario('reset'); vi.runAllTimers()
+    expect(get(other, admin).version).toBe(1)
+    expect(data<GameMatch[]>(request('GET', '/game/matches'))).toEqual([])
+  })
+})
+
+describe('额度与完整事件回放', () => {
+  it.each(Object.keys(gameQuotaBounds) as (keyof typeof gameQuotaBounds)[])('%s 严格验证上下界与整数', (key) => {
+    const bounds = gameQuotaBounds[key]
+    for (const value of [bounds.min, bounds.max]) data(request('PUT', '/monitor/gameAi/quota', { ...seedQuota(), [key]: value }, admin))
+    for (const value of [bounds.min - 1, bounds.max + 1, 1.5, null]) expect(request('PUT', '/monitor/gameAi/quota', { ...seedQuota(), [key]: value }, admin).status).toBe(400)
+  })
+  it('管理员不豁免、忽略伪造用量，单模型结果仍可接管混合链路', () => {
+    data(request('PUT', '/monitor/gameAi/quota', { ...seedQuota(), dailyCalls: 1, dailyTokens: 1024, usedCalls: -999, usedTokens: -999 }, admin))
+    const first = create('GOMOKU', 'AI', admin)
+    ai(first, admin); ai(first, admin); vi.runAllTimers()
+    expect(data<GameQuota>(request('GET', '/monitor/gameAi/quota', undefined, admin))).toMatchObject({ usedCalls: 1, usedTokens: 96 })
+    expect(get(first, admin).job?.source).toBe('TEXT_ONLY')
+    const second = create('GOMOKU', 'AI', admin)
+    ai(second, admin); vi.runAllTimers()
+    expect(get(second, admin).job?.phase).toBe('FALLBACK')
+    const independent = create('GOMOKU', 'AI')
+    ai(independent); vi.runAllTimers()
+    expect(get(independent).job?.source).toBe('TEXT_ONLY')
+    vi.advanceTimersByTime(86400000)
+    expect(data<GameQuota>(request('GET', '/monitor/gameAi/quota', undefined, admin))).toMatchObject({ usedCalls: 0, usedTokens: 0 })
+  })
+  it.each(['concurrency', 'rpm'] as const)('%s 按用户生效，拒绝调用仍可规则接管', (limit) => {
+    data(request('PUT', '/monitor/gameAi/quota', { ...seedQuota(), rpm: limit === 'rpm' ? 1 : 30 }, admin))
+    const first = create('GOMOKU', 'AI')
+    ai(first)
+    if (limit === 'rpm') vi.runAllTimers()
+    const second = create('GOMOKU', 'AI')
+    ai(second); vi.runAllTimers()
+    expect(get(second).job?.phase).toBe('FALLBACK')
+    expect(get(second).job?.message).toContain(limit === 'rpm' ? '每分钟' : '并发')
+  })
+  it('超过100动作夹杂设置事件仍完整回放，骰子取已存事件且读取不再随机', () => {
+    let match = create('AEROPLANE')
+    for (let i = 0; i < 55; i += 1) {
+      if (i === 5) match = data<GameMatch>(settings(match))
+      match = act(match, { type: 'ROLL' })
+      ai(match); vi.runAllTimers(); match = get(match)
+    }
+    expect(match.moves).toHaveLength(100)
+    const done = finish(match)
+    const record = replay(done)
+    expect(record.events).toHaveLength(113)
+    expect(record.frames).toHaveLength(record.events.length)
+    expect(record.events.filter((event) => event.move)).toHaveLength(110)
+    expect(record.events.filter((event) => event.randomEvent).every((event) => event.randomEvent!.dice === 4)).toBe(true)
+    expect(record.events.map((event) => event.seq)).toEqual(Array.from({ length: 113 }, (_, seq) => seq))
+    expect(record.events.at(-1)).toMatchObject({ eventType: 'ABANDON', configVersion: 1 })
+    expect(replay(done)).toEqual(record)
+    expect(calls()).toEqual([])
+  })
+  it.each<GameType>(['GOMOKU', 'DOUDIZHU', 'AEROPLANE'])('%s 近胜、近败均结算；回放隐藏其他手牌', (type) => {
+    scenario('near-win')
+    let match = create(type)
+    expect(request('GET', `/game/matches/${match.id}/replay`).status).toBe(409)
+    const action: GameAction = type === 'GOMOKU' ? { type: 'PLACE', row: 7, col: 7 } : type === 'DOUDIZHU' ? { type: 'PLAY', cards: match.state.hands![match.humanSeat]! } : { type: 'MOVE', piece: 3 }
+    match = act(match, action)
+    expect(match.status).toBe('FINISHED'); expect(match.result).toContain('你获胜')
+    const record = replay(match)
+    expect(record.events.map((event) => event.eventType)).toEqual(['INITIAL', 'ACTION'])
+    expect(record.frames.at(-1)).toEqual(match.state)
+    if (type === 'DOUDIZHU') expect(record.frames.every((frame) => frame.hands!.every((hand, seat) => seat === match.humanSeat || hand.length === 0))).toBe(true)
+    scenario('near-loss')
+    const loss = create(type)
+    ai(loss); vi.runAllTimers()
+    expect(get(loss).status).toBe('FINISHED'); expect(get(loss).result).toContain('落败')
+  })
+  it('斗地主叫分前隐藏底牌，地主确定后公开底牌且持牌不重复', () => {
+    let match = create('DOUDIZHU')
+    expect(match.state.hands!.map((hand) => hand.length)).toEqual([17, 0, 0])
+    expect(match.state.handCounts).toEqual([17, 17, 17]); expect(match.state.bottom).toEqual([])
+    match = act(match, { type: 'BID', score: 3 })
+    expect(match.state.hands![0]).toHaveLength(20); expect(match.state.bottom).toHaveLength(3)
+    expect(new Set(match.state.hands![0]).size).toBe(20)
+  })
+})
