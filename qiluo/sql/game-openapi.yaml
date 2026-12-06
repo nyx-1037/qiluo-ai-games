@@ -1,7 +1,7 @@
 openapi: 3.0.3
 info:
   title: 七洛AI游戏接口契约
-  version: 1.2.0
+  version: 1.3.0
   description: 已确认的实现契约；所有业务接口需要登录。完整游戏载荷字段对应 qiluo-ui/src/types/game.ts。
 servers:
   - url: /dev-api
@@ -15,7 +15,7 @@ paths:
         '200': { $ref: '#/components/responses/Success' }
   /game/catalog/{gameType}:
     parameters:
-      - { name: gameType, in: path, required: true, schema: { type: string, enum: [GOMOKU, DOUDIZHU, AEROPLANE, MONOPOLY, XIANGQI, ADVENTURE] } }
+      - { name: gameType, in: path, required: true, schema: { type: string, enum: [GOMOKU, DOUDIZHU, AEROPLANE, MONOPOLY, XIANGQI, GO, CHECKERS, WEREWOLF, ADVENTURE] } }
     get:
       operationId: getCatalog
       responses:
@@ -488,6 +488,11 @@ components:
         - $ref: '#/components/schemas/PlayCardsAction'
         - $ref: '#/components/schemas/MovePieceAction'
         - $ref: '#/components/schemas/XiangqiMoveAction'
+        - $ref: '#/components/schemas/GoPlaceAction'
+        - $ref: '#/components/schemas/CheckersMoveAction'
+        - $ref: '#/components/schemas/WerewolfNightAction'
+        - $ref: '#/components/schemas/WerewolfSpeakAction'
+        - $ref: '#/components/schemas/WerewolfVoteAction'
         - $ref: '#/components/schemas/EstatePropertyAction'
         - $ref: '#/components/schemas/EstateBidAction'
         - $ref: '#/components/schemas/EstateTransferAction'
@@ -498,7 +503,59 @@ components:
       additionalProperties: false
       required: [type]
       properties:
-        type: { type: string, enum: [XIANGQI_RESIGN, PASS, ROLL, ESTATE_ROLL, BUY_PROPERTY, DECLINE_PURCHASE, AUCTION_WITHDRAW, FINISH_BUILD_REQUESTS, FINISH_MANAGEMENT, PAY_JAIL, DECLARE_BANKRUPTCY, ACCEPT_TRADE, REJECT_TRADE] }
+        type: { type: string, enum: [XIANGQI_RESIGN, PASS, ROLL, ESTATE_ROLL, BUY_PROPERTY, DECLINE_PURCHASE, AUCTION_WITHDRAW, FINISH_BUILD_REQUESTS, FINISH_MANAGEMENT, PAY_JAIL, DECLARE_BANKRUPTCY, ACCEPT_TRADE, REJECT_TRADE, GO_PASS, GO_RESIGN] }
+    GoPlaceAction:
+      type: object
+      additionalProperties: false
+      required: [type, row, col]
+      properties:
+        type: { type: string, enum: [GO_PLACE] }
+        row: { type: integer, minimum: 0, maximum: 18 }
+        col: { type: integer, minimum: 0, maximum: 18 }
+    CheckersMoveAction:
+      type: object
+      additionalProperties: false
+      required: [type, path]
+      properties:
+        type: { type: string, enum: [CHECKERS_MOVE] }
+        path:
+          type: array
+          minItems: 2
+          maxItems: 24
+          items:
+            type: object
+            additionalProperties: false
+            required: [row, col]
+            properties:
+              row: { type: integer, minimum: 0, maximum: 16 }
+              col: { type: integer, minimum: 0, maximum: 16 }
+      description: 路径不能重复经过同一洞；是否满足连跳、强制吃子与升王由服务端裁决。
+    WerewolfNightAction:
+      type: object
+      additionalProperties: false
+      required: [type]
+      properties:
+        type: { type: string, enum: [WEREWOLF_NIGHT] }
+        targetSeat: { type: integer, minimum: 0, maximum: 7 }
+        save: { type: boolean }
+        poisonTarget: { type: integer, minimum: 0, maximum: 7 }
+      description: 可选字段按行动席位在当前夜晚子阶段的角色裁决；目标与药水结果不会进入公开投影。
+    WerewolfSpeakAction:
+      type: object
+      additionalProperties: false
+      required: [type]
+      properties:
+        type: { type: string, enum: [WEREWOLF_SPEAK] }
+        targetSeat: { type: integer, minimum: 0, maximum: 7 }
+        message: { type: string, maxLength: 240 }
+      description: AI 席位的发言正文由服务端写入已校验的模型摘要，客户端不能为他人伪造发言。
+    WerewolfVoteAction:
+      type: object
+      additionalProperties: false
+      required: [type, targetSeat]
+      properties:
+        type: { type: string, enum: [WEREWOLF_VOTE] }
+        targetSeat: { type: integer, minimum: 0, maximum: 7 }
     PlaceAction:
       type: object
       additionalProperties: false

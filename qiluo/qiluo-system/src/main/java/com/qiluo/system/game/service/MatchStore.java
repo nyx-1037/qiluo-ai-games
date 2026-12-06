@@ -107,7 +107,7 @@ public class MatchStore {
     ObjectNode move = object().put("seq", row.version + 1).put("seat", seat)
         .put("text", publicText(action, next)).put("source", source)
         .put("createdAt", LocalDateTime.now(clock).toString());
-    move.set("action", action.deepCopy());
+    move.set("action", publicAction(row.gameType, action).deepCopy());
     ArrayNode recent = payload.withArray("moves");
     recent.add(move);
     if (recent.size() > 100) {
@@ -200,8 +200,15 @@ public class MatchStore {
     return result;
   }
 
-  private String publicText(ObjectNode action, ObjectNode next) {
-    return switch (action.path("type").asText()) {
+  /** 狼人杀夜间动作的目标与药水选择属于私有信息，公开动作列表与回放事件都只保留动作类型。 */
+  private static ObjectNode publicAction(String gameType, ObjectNode action) {
+    if ("WEREWOLF".equals(gameType) && "WEREWOLF_NIGHT".equals(action.path("type").asText())) {
+      return object().put("type", "WEREWOLF_NIGHT");
+    }
+    return action;
+  }
+
+  private String publicText(ObjectNode action, ObjectNode next) {    return switch (action.path("type").asText()) {
       case "PLACE" -> "落子（" + (action.path("row").asInt() + 1) + "，"
           + (action.path("col").asInt() + 1) + "）";
       case "BID" -> "叫分 " + action.path("score").asInt();

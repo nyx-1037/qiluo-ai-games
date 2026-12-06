@@ -286,6 +286,58 @@ class GameHttpContractTest {
     verifyNoInteractions(games, models);
   }
 
+  static Stream<String> validNewGameActions() {
+    return Stream.of(
+        "{\"type\":\"GO_PLACE\",\"row\":18,\"col\":18}",
+        "{\"type\":\"GO_PASS\"}",
+        "{\"type\":\"GO_RESIGN\"}",
+        "{\"type\":\"CHECKERS_MOVE\",\"path\":[{\"row\":0,\"col\":0},{\"row\":1,\"col\":1}]}",
+        "{\"type\":\"WEREWOLF_NIGHT\"}",
+        "{\"type\":\"WEREWOLF_NIGHT\",\"targetSeat\":3}",
+        "{\"type\":\"WEREWOLF_NIGHT\",\"save\":true,\"poisonTarget\":2}",
+        "{\"type\":\"WEREWOLF_SPEAK\",\"targetSeat\":1,\"message\":\"我先听大家说\"}",
+        "{\"type\":\"WEREWOLF_VOTE\",\"targetSeat\":4}");
+  }
+
+  @ParameterizedTest
+  @MethodSource("validNewGameActions")
+  void NewGames_ValidIntents_KeepAuthenticatedActor(String action) throws Exception {
+    when(games.act(eq(7L), eq("m"), any())).thenReturn(object().put("version", 1));
+    mvc.perform(post("/game/matches/m/actions").with(login("game:match:play"))
+        .contentType(MediaType.APPLICATION_JSON).content(estateCommand(action)))
+        .andExpect(status().isOk()).andExpect(jsonPath("$.data.version").value(1));
+    verify(games).act(eq(7L), eq("m"), any(Command.class));
+  }
+
+  static Stream<String> invalidNewGameActions() {
+    String longMessage = "发".repeat(241);
+    return Stream.of(
+        "{\"type\":\"GO_PLACE\",\"row\":19,\"col\":0}",
+        "{\"type\":\"GO_PLACE\",\"row\":0,\"col\":0,\"color\":1}",
+        "{\"type\":\"GO_PASS\",\"row\":0}",
+        "{\"type\":\"CHECKERS_MOVE\",\"path\":[{\"row\":0,\"col\":0}]}",
+        "{\"type\":\"CHECKERS_MOVE\",\"path\":[{\"row\":0,\"col\":0},{\"row\":0,\"col\":0}]}",
+        "{\"type\":\"CHECKERS_MOVE\",\"path\":[{\"row\":0,\"col\":0,\"z\":1},{\"row\":1,\"col\":1}]}",
+        "{\"type\":\"CHECKERS_MOVE\",\"path\":[{\"row\":17,\"col\":0},{\"row\":1,\"col\":1}]}",
+        "{\"type\":\"CHECKERS_MOVE\",\"path\":\"A1-B2\"}",
+        "{\"type\":\"WEREWOLF_NIGHT\",\"dice\":6}",
+        "{\"type\":\"WEREWOLF_NIGHT\",\"save\":\"true\"}",
+        "{\"type\":\"WEREWOLF_NIGHT\",\"targetSeat\":8}",
+        "{\"type\":\"WEREWOLF_SPEAK\",\"message\":\"" + longMessage + "\"}",
+        "{\"type\":\"WEREWOLF_SPEAK\",\"message\":42}",
+        "{\"type\":\"WEREWOLF_VOTE\"}",
+        "{\"type\":\"WEREWOLF_VOTE\",\"targetSeat\":1,\"reason\":\"x\"}");
+  }
+
+  @ParameterizedTest
+  @MethodSource("invalidNewGameActions")
+  void NewGames_InvalidIntent_RejectsBeforeBusiness(String action) throws Exception {
+    mvc.perform(post("/game/matches/m/actions").with(login("game:match:play"))
+        .contentType(MediaType.APPLICATION_JSON).content(estateCommand(action)))
+        .andExpect(status().isBadRequest());
+    verifyNoInteractions(games, models);
+  }
+
   @Test
   void Monopoly_Create_UsesExistingPermissionAndProtocol() throws Exception {
     mvc.perform(post("/game/matches").with(login("game:match:play"))

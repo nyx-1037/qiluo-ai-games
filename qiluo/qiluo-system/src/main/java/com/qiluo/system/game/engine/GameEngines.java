@@ -10,7 +10,10 @@ public final class GameEngines {
           "DOUDIZHU", new DoudizhuEngine(),
           "AEROPLANE", new AeroplaneEngine(),
           "MONOPOLY", new MonopolyEngine(),
-          "XIANGQI", new XiangqiEngine());
+          "XIANGQI", new XiangqiEngine(),
+          "GO", new GoEngine(),
+          "CHECKERS", new CheckersEngine(),
+          "WEREWOLF", new WerewolfEngine());
 
   private GameEngines() {}
 

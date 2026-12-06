@@ -5,9 +5,11 @@ import static com.qiluo.system.game.infrastructure.GameJson.node;
 import static com.qiluo.system.game.infrastructure.GameJson.object;
 import static com.qiluo.system.game.infrastructure.GameJson.read;
 
+import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.node.ArrayNode;
 import com.fasterxml.jackson.databind.node.ObjectNode;
 import com.qiluo.common.game.GameContracts.Agent;
+import com.qiluo.common.game.GameException;
 import com.qiluo.common.game.GameContracts.Command;
 import com.qiluo.common.game.GameContracts.CreateMatch;
 import com.qiluo.common.game.GameContracts.Settings;
@@ -52,7 +54,8 @@ public class GameServiceImpl implements GameService {
   @Override
   public List<ObjectNode> catalog() {
     return List.of(catalog("GOMOKU"), catalog("DOUDIZHU"), catalog("AEROPLANE"),
-        catalog("MONOPOLY"), catalog("XIANGQI"), catalog("ADVENTURE"));
+        catalog("MONOPOLY"), catalog("XIANGQI"), catalog("GO"), catalog("CHECKERS"),
+        catalog("WEREWOLF"), catalog("ADVENTURE"));
   }
 
   @Override
@@ -117,6 +120,50 @@ public class GameServiceImpl implements GameService {
             .add("金额精确到 0.01 游戏币，转入抵押地产需付 10% 利息；游戏币无真实金钱价值")
             .add("真人淘汰后暂停，主动选择继续观战才继续 AI 决策；付费模型沿用当前额度");
       }
+      case "GO" -> {
+        entry.put("name", "围棋").put("subtitle", "一枰静气，落子有声")
+            .put("players", "1 人 + 1 AI").put("duration", "约 10–60 分钟")
+            .put("minAi", 1).put("maxAi", 1).put("defaultVariant", "9")
+            .put("description", "9 / 13 / 19 路可选，支持提子、打劫、虚着、认输与终局数子；对手由本地棋力评估与模型共同决策");
+        entry.putArray("rules").add("黑棋先行，双方轮流在交叉点落子；棋子落下后不再移动")
+            .add("禁止自杀；单劫采用简单劫争规则，提劫后不能立即回提")
+            .add("连续两次虚着进入终局，按活子加单色围空数子，白贴 6.5 目；本版不自动提死子")
+            .add("可认输；终局展示领地归属、提子数与得分")
+            .add("落点、提子、劫点与胜负均由服务端裁决；模型不可用时由本地策略接管");
+        entry.putArray("variants")
+            .add(object().put("value", "9").put("label", "9 路 · 快棋").put("description", "节奏紧凑，适合快速对局。"))
+            .add(object().put("value", "13").put("label", "13 路 · 中盘").put("description", "兼顾布局与战斗，单局约 15–30 分钟。"))
+            .add(object().put("value", "19").put("label", "19 路 · 标准").put("description", "完整标准棋盘，单局更长，建议全屏对局。"));
+      }
+      case "CHECKERS" -> {
+        entry.put("name", "跳棋").put("subtitle", "星盘弹珠，或木盘连吃")
+            .put("players", "1 人 + 1 AI").put("duration", "约 10–30 分钟")
+            .put("minAi", 1).put("maxAi", 1).put("defaultVariant", "CN")
+            .put("description", "中国跳棋与 8×8 国际跳棋双形态；支持连跳路径预览、强制吃子、升王与完整回放");
+        entry.putArray("rules")
+            .add("【中国跳棋】2 人对角开局，各 10 枚弹珠；可走一步或连续跳跃，先填满对方三角阵地者胜，400 手未分胜负判和")
+            .add("【国际跳棋】8×8 深色格，双方各 12 子；普通子斜向前进、仅向前吃子，王棋可任意斜向移动与跳吃")
+            .add("【国际跳棋】有吃子时必须吃，连吃须走到不能再吃；普通子到达底线升王并结束本回合；80 手无吃子或升王判和")
+            .add("路径是否合法、吃子与胜负均由服务端裁决；模型不可用时由本地策略接管");
+        entry.putArray("variants")
+            .add(object().put("value", "CN").put("label", "中国跳棋 · 六角星盘").put("description", "2 人对角，弹珠先填满对方阵地者胜。"))
+            .add(object().put("value", "INTL").put("label", "国际跳棋 · 8×8").put("description", "斜向走子、强制连吃、升王，传统木盘。"));
+      }
+      case "WEREWOLF" -> {
+        entry.put("name", "AI 狼人杀").put("subtitle", "天黑请闭眼，听懂每一句发言")
+            .put("players", "1 人 + 5–7 AI").put("duration", "约 15–30 分钟")
+            .put("minAi", 5).put("maxAi", 7).put("defaultVariant", "6")
+            .put("description", "6 / 8 人村庄局：狼人、预言家、女巫与村民在聊天窗口里发言、投票、放逐；夜间与投票由服务端裁决");
+        entry.putArray("rules")
+            .add("6 人局：2 狼人、1 预言家、1 女巫、2 村民；8 人局：3 狼人、1 预言家、1 女巫、3 村民；身份由服务端随机分配")
+            .add("夜晚按狼人袭击 → 预言家查验 → 女巫用药三个子阶段依次进行，每个子阶段只有一名行动者")
+            .add("白天按座位顺序轮流发言，随后每人投票；票高者放逐，平票无人出局")
+            .add("狼人全部出局好人胜；存活狼人数不少于存活好人数时狼人胜")
+            .add("玩家出局后默认暂停付费 AI 回合，确认继续观战后才继续；AI 发言正文来自已校验的文本模型摘要");
+        entry.putArray("variants")
+            .add(object().put("value", "6").put("label", "6 人局 · 2 狼人").put("description", "1 预言家、1 女巫、2 村民，节奏更快。"))
+            .add(object().put("value", "8").put("label", "8 人局 · 3 狼人").put("description", "1 预言家、1 女巫、3 村民，推理更深。"));
+      }
       default -> throw new IllegalArgumentException("不支持的游戏类型");
     }
     return entry;
@@ -166,6 +213,24 @@ public class GameServiceImpl implements GameService {
     models.validateAgents(agents);
   }
 
+  /** 变体必须来自目录白名单；留空时使用目录默认变体，未声明变体的游戏不接受任何变体。 */
+  private String resolveVariant(String type, String requested) {
+    ObjectNode metadata = catalog(type);
+    JsonNode variants = metadata.path("variants");
+    String value = requested == null || requested.isBlank()
+        ? metadata.path("defaultVariant").asText("") : requested;
+    if (variants.isArray() && !variants.isEmpty()) {
+      boolean known = false;
+      for (JsonNode item : variants) {
+        known |= item.path("value").asText().equals(value);
+      }
+      require(known, 400, "不支持的游戏变体");
+    } else {
+      require(value.isEmpty(), 400, "该游戏不支持变体");
+    }
+    return value;
+  }
+
   @Override
   public ObjectNode create(long owner, CreateMatch input) {
     Match existing = mapper.created(owner, input.commandId());
@@ -174,6 +239,7 @@ public class GameServiceImpl implements GameService {
       return store.view(existing, null);
     }
     validateSeats(owner, input.agents(), input.gameType().name());
+    String variant = resolveVariant(input.gameType().name(), input.variant());
     try {
       return tx.execute(status -> {
         Match row = new Match();
@@ -195,8 +261,14 @@ public class GameServiceImpl implements GameService {
             .put("thinkingEnabled", input.thinkingEnabled()).put("configVersion", 0)
             .put("moveCount", 0);
         // 纯引擎只生成规则状态，固定发行版本从第一次持久化起由服务端写入。
-        payload.set("state", GameEngines.get(row.gameType).initial(players, random.nextLong())
-            .put("ruleVersion", GameRuleVersions.current(row.gameType)));
+        ObjectNode initial;
+        try {
+          initial = GameEngines.get(row.gameType).initial(players, random.nextLong(), variant);
+        } catch (IllegalArgumentException invalid) {
+          // 引擎对人数与变体组合的裁决直接作为可读的开局错误返回。
+          throw new GameException(400, invalid.getMessage());
+        }
+        payload.set("state", initial.put("ruleVersion", GameRuleVersions.current(row.gameType)));
         seats(payload, input.agents(), human);
         payload.putArray("moves");
         row.payload = payload.toString();

@@ -42,6 +42,11 @@ public class AiDecisionService {
     }
     ObjectNode local = engine.chooseLocal(state, seat, agent.path("personality").asText(),
         agent.path("difficulty").asInt(3));
+    // 狼人杀夜间与投票没有可讨论的叙事空间，直接用本地策略，避免为无意义动作消耗额度。
+    if ("WEREWOLF".equals(engine.type())
+        && !"WEREWOLF_SPEAK".equals(local.path("type").asText())) {
+      return new Decision(local, "LOCAL", "夜间与投票由本地策略裁决", object());
+    }
     List<ObjectNode> candidates = candidates(engine, state, seat, legal, local);
     if (candidates.size() > 64) {
       return new Decision(local, "LOCAL", "必要候选过多，本地策略接管", object());

@@ -78,7 +78,8 @@ class GameServiceFixture {
   Agent agent() { return new Agent(null, "测试智能体", "robot", "稳健", "", 2, null, null); }
 
   CreateMatch create(GameType type, FirstPlayer first) {
-    int count = type == GameType.DOUDIZHU ? 2 : 1;
+    // 狼人杀必须补齐 6 人局所需的 5 位 AI，其余游戏沿用目录最小席位。
+    int count = type == GameType.DOUDIZHU ? 2 : type == GameType.WEREWOLF ? 5 : 1;
     return new CreateMatch("create_" + ids.incrementAndGet(), type,
         java.util.Collections.nCopies(count, agent()), Mode.HYBRID, first, "", false, null);
   }

@@ -47,7 +47,7 @@ class GameServiceTest {
   }
 
   @ParameterizedTest
-  @EnumSource(GameType.class)
+  @EnumSource(value = GameType.class, names = {"WEREWOLF"}, mode = EnumSource.Mode.EXCLUDE)
   void Act_ValidCommand_CommitsOnceAndRejectsOldVersion(GameType type) {
     ObjectNode created = f.service.create(7, f.create(type, FirstPlayer.HUMAN));
     String id = created.path("id").asText();
@@ -61,6 +61,35 @@ class GameServiceTest {
         () -> f.service.act(7, id, new Command("action2", 0L, new Action(action)))).getCode());
     assertEquals(404, assertThrows(GameException.class,
         () -> f.service.act(8, id, command)).getCode());
+  }
+
+  /** 狼人杀首个行动者由服务端洗牌决定，反复开局直到玩家席位先行动再验证提交语义。 */
+  @Test
+  void Act_Werewolf_CommitsOnceWhenHumanActsFirst() {
+    String id = "";
+    ObjectNode state = null;
+    for (int attempt = 0; attempt < 50; attempt++) {
+      id = f.service.create(7, f.create(GameType.WEREWOLF, FirstPlayer.HUMAN)).path("id").asText();
+      state = f.store.state(f.matches.get(id));
+      if (state.path("turn").asInt() == 0) {
+        break;
+      }
+    }
+    assertEquals(0, state.path("turn").asInt(), "未找到由玩家先行动的狼人杀开局");
+    final String matchId = id;
+    ObjectNode action = GameEngines.get("WEREWOLF").legalActions(state, 0).get(0);
+    Command command = new Command("action1", 0L, new Action(action));
+    ObjectNode next = f.service.act(7, matchId, command);
+    assertEquals(1, next.path("version").asLong());
+    // 夜间目标只保留在服务端状态里，公开动作列表不得泄露袭击或查验目标。
+    com.fasterxml.jackson.databind.JsonNode lastMove =
+        next.path("moves").path(next.path("moves").size() - 1);
+    assertEquals("WEREWOLF_NIGHT", lastMove.path("action").path("type").asText());
+    assertFalse(lastMove.path("action").has("targetSeat"));
+    assertEquals(next, f.service.act(7, matchId, command));
+    assertEquals(409, assertThrows(GameException.class,
+        () -> f.service.act(7, matchId, new Command("action2", 0L, new Action(action)))).getCode());
+    assertEquals(404, assertThrows(GameException.class, () -> f.service.act(8, matchId, command)).getCode());
   }
 
   @Test
@@ -164,7 +193,24 @@ class GameServiceTest {
 
   @Test
   void Catalog_AllTypes_ExposeRulesAndRejectUnknown() {
-    assertEquals(6, f.service.catalog().size());
+    assertEquals(9, f.service.catalog().size());
     assertThrows(IllegalArgumentException.class, () -> f.service.catalog("UNKNOWN"));
+  }
+
+  @Test
+  void Create_UnknownVariant_RejectsBeforePersistence() {
+    assertThrows(GameException.class, () -> f.service.create(7, new CreateMatch("variant",
+        GameType.GO, List.of(f.agent()), Mode.HYBRID, FirstPlayer.HUMAN, "", false, "20")));
+    assertThrows(GameException.class, () -> f.service.create(7, new CreateMatch("variant2",
+        GameType.GOMOKU, List.of(f.agent()), Mode.HYBRID, FirstPlayer.HUMAN, "", false, "9")));
+    assertTrue(f.matches.isEmpty());
+  }
+
+  @Test
+  void Create_WerewolfVariant_MustMatchSeatCount() {
+    assertThrows(GameException.class, () -> f.service.create(7, new CreateMatch("mismatch",
+        GameType.WEREWOLF, java.util.Collections.nCopies(5, f.agent()), Mode.HYBRID,
+        FirstPlayer.HUMAN, "", false, "8")));
+    assertTrue(f.matches.isEmpty());
   }
 }
