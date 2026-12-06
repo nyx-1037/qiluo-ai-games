@@ -119,7 +119,7 @@ class GameServiceTest {
     assertThrows(GameException.class, () -> f.service.saveAgent(8, owned, true));
     assertThrows(GameException.class, () -> f.service.deleteAgent(8, id));
     assertThrows(GameException.class, () -> f.service.create(8, new CreateMatch("foreign",
-        GameType.GOMOKU, List.of(owned), Mode.HYBRID, FirstPlayer.HUMAN, "", false)));
+        GameType.GOMOKU, List.of(owned), Mode.HYBRID, FirstPlayer.HUMAN, "", false, null)));
     f.service.deleteAgent(7, id);
     assertTrue(f.service.agents(7).isEmpty());
     assertThrows(GameException.class, () -> f.service.saveAgent(7, owned, false));
@@ -128,7 +128,7 @@ class GameServiceTest {
   @Test
   void Create_InvalidSeatCount_RejectsBeforePersistence() {
     assertThrows(GameException.class, () -> f.service.create(7, new CreateMatch("wrong",
-        GameType.DOUDIZHU, List.of(f.agent()), Mode.HYBRID, FirstPlayer.HUMAN, "", false)));
+        GameType.DOUDIZHU, List.of(f.agent()), Mode.HYBRID, FirstPlayer.HUMAN, "", false, null)));
     assertTrue(f.matches.isEmpty());
   }
 

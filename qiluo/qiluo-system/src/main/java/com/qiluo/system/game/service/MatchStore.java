@@ -211,6 +211,12 @@ public class MatchStore {
       case "MOVE" -> "移动飞机 " + (action.path("piece").asInt() + 1);
       case "XIANGQI_MOVE" -> next.path("xiangqi").path("notation").asText("象棋走子");
       case "XIANGQI_RESIGN" -> "认输";
+      case "GO_PLACE", "GO_PASS", "GO_RESIGN" -> next.path("go").path("notation").asText("围棋");
+      case "CHECKERS_MOVE" -> next.path("checkers").path("notation").asText("跳棋走子");
+      // 夜间行动只公开发生了一次行动，目标与药水结果必须保密。
+      case "WEREWOLF_NIGHT" -> "夜晚行动（内容保密）";
+      case "WEREWOLF_SPEAK" -> "发言";
+      case "WEREWOLF_VOTE" -> "投票给 " + (action.path("targetSeat").asInt() + 1) + " 号";
       case "ESTATE_ROLL" -> "掷骰 " + next.path("monopoly").path("dice").path(0).asInt()
           + " + " + next.path("monopoly").path("dice").path(1).asInt();
       case "BUY_PROPERTY" -> "购买地产";

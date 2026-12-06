@@ -51,6 +51,7 @@ public class AiDecisionService {
     ObjectNode diagnostics = object();
     String textId = null;
     String decisionId = null;
+    String speech = null;
     if (!"DECISION_ONLY".equals(mode) && models.has("TEXT")) {
       try {
         ObjectNode answer = invoke(invocation, "TEXT", models, context);
@@ -60,6 +61,7 @@ public class AiDecisionService {
             GameException.MODEL, "文本摘要无效");
         context.put("strategy", summary);
         diagnostics.set("text", answer);
+        speech = summary.trim().isEmpty() ? null : summary.trim();
       } catch (RuntimeException failure) {
         diagnostics.put("textFailure", "文本模型不可用或输出未通过校验");
         textId = null;
@@ -78,8 +80,15 @@ public class AiDecisionService {
     String source = decisionId != null ? (textId != null ? "HYBRID" : "DECISION_ONLY")
         : textId != null ? "TEXT_ONLY" : "LOCAL";
     diagnostics.set("candidates", context.get("candidates"));
-    return new Decision(selected == null ? local : candidates.get(Integer.parseInt(selected.substring(1))),
-        source, selected == null ? "本地策略接管" : "模型动作已通过规则校验", diagnostics);
+    ObjectNode chosen = selected == null ? local
+        : candidates.get(Integer.parseInt(selected.substring(1)));
+    // 狼人杀发言正文只能来自已通过校验的文本模型摘要，仍受引擎发言上限约束。
+    if (speech != null && "WEREWOLF_SPEAK".equals(chosen.path("type").asText())) {
+      chosen = chosen.deepCopy();
+      chosen.put("message", speech.length() > 240 ? speech.substring(0, 240) : speech);
+    }
+    return new Decision(chosen, source,
+        selected == null ? "本地策略接管" : "模型动作已通过规则校验", diagnostics);
   }
 
   private ObjectNode invoke(Invocation invocation, String kind, ObjectNode models,
@@ -155,7 +164,7 @@ public class AiDecisionService {
       }
     }
     selected.add(local);
-    for (ObjectNode action : legal) {
+    for (ObjectNode action : engine.candidateActions(state, seat)) {
       if (selected.size() >= 64) {
         break;
       }

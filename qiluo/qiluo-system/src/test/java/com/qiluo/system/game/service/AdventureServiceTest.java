@@ -612,7 +612,7 @@ class AdventureServiceTest {
         new GameContracts.Settings("s", 0L, GameContracts.Mode.HYBRID, "", false, null)));
     var board = f.create(GameContracts.GameType.GOMOKU, GameContracts.FirstPlayer.HUMAN);
     assertThrows(GameException.class, () -> f.service.create(7,
-        new GameContracts.CreateMatch("open", board.gameType(), board.agents(), board.mode(), board.firstPlayer(), "", false)));
+        new GameContracts.CreateMatch("open", board.gameType(), board.agents(), board.mode(), board.firstPlayer(), "", false, null)));
     var boardMatch = f.service.create(7, board);
     assertThrows(GameException.class, () -> f.adventures.match(7, boardMatch.path("id").asText()));
     assertThrows(GameException.class, () -> f.adventures.create(7,

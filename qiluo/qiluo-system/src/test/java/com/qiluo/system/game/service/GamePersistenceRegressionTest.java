@@ -54,7 +54,7 @@ class GamePersistenceRegressionTest {
     Payload model = f.model("TEXT");
     Agent agent = new Agent(null, "测试", "robot", "稳健", "", 2, model.id, null);
     String id = f.service.create(7, new CreateMatch("midnight", GameType.GOMOKU,
-        List.of(agent), Mode.TEXT_ONLY, FirstPlayer.AI, "", false)).path("id").asText();
+        List.of(agent), Mode.TEXT_ONLY, FirstPlayer.AI, "", false, null)).path("id").asText();
     f.clock.now = Instant.parse("2026-01-01T23:59:59Z");
     LocalDate original = LocalDate.of(2026, 1, 1);
     doAnswer(call -> {

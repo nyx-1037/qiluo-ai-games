@@ -11,6 +11,9 @@ public final class GameRuleVersions {
       case "AEROPLANE" -> "aeroplane-qiluo-v1";
       case "MONOPOLY" -> "monopoly-qiluo-classic-v1";
       case "XIANGQI" -> "xiangqi-qiluo-classic-v1";
+      case "GO" -> "go-qiluo-v1";
+      case "CHECKERS" -> "checkers-qiluo-v1";
+      case "WEREWOLF" -> "werewolf-qiluo-v1";
       case "ADVENTURE" -> "adventure-qiluo-v1";
       default -> throw new IllegalArgumentException("游戏规则类型无效");
     };

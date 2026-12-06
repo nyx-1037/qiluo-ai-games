@@ -35,7 +35,7 @@ class AiJobServiceTest {
     Payload decision = f.model("DECISION");
     Agent agent = new Agent(null, "模型席位", "robot", "稳健", "", 2, text.id, decision.id);
     return f.service.create(7, new CreateMatch("configured", GameType.GOMOKU, List.of(agent),
-        mode, FirstPlayer.AI, "", false)).path("id").asText();
+        mode, FirstPlayer.AI, "", false, null)).path("id").asText();
   }
 
   void validGateway() {

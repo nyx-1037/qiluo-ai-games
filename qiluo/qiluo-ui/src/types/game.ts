@@ -1,8 +1,15 @@
 /** 游戏 API 契约：生产与本地模拟共用，身份、随机结果与胜负由服务端确认。 */
-export type GameType = 'GOMOKU' | 'DOUDIZHU' | 'AEROPLANE' | 'MONOPOLY' | 'XIANGQI'
+export type GameType = 'GOMOKU' | 'DOUDIZHU' | 'AEROPLANE' | 'MONOPOLY' | 'XIANGQI' | 'GO' | 'CHECKERS' | 'WEREWOLF'
 export type AiMode = 'HYBRID' | 'TEXT_ONLY' | 'DECISION_ONLY'
 export type AiPhase = 'QUEUED' | 'ANALYZING' | 'DECIDING' | 'COMPLETED' | 'FALLBACK' | 'CANCELLED'
 export type ReasoningEffort = 'none' | 'minimal' | 'low' | 'medium' | 'high'
+
+/** 目录声明的可选变体；空变体列表表示该游戏只有一种规则形态。 */
+export interface GameVariant {
+  value: string
+  label: string
+  description: string
+}
 
 /** 广场元数据与固定规则发行版本，不包含虚构在线人数。 */
 export interface GameCatalog {
@@ -16,6 +23,8 @@ export interface GameCatalog {
   rules: string[]
   minAi: number
   maxAi: number
+  defaultVariant?: string
+  variants?: GameVariant[]
 }
 
 /** 模型编号为空表示使用管理员声明的同类默认模型，并非任意选择。 */
@@ -74,9 +83,20 @@ export interface MonopolyTradeInput {
   redeemProperties: number[]
 }
 
+export type GoActionType = 'GO_PLACE' | 'GO_PASS' | 'GO_RESIGN'
+export type CheckersActionType = 'CHECKERS_MOVE'
+export type WerewolfActionType = 'WEREWOLF_NIGHT' | 'WEREWOLF_SPEAK' | 'WEREWOLF_VOTE'
+
+/** 棋盘坐标；中国跳棋使用 17×17 网格中的有效洞位。 */
+export interface BoardPoint {
+  row: number
+  col: number
+}
+
 /** 玩家只提交动作意图，不提交骰子点数或胜负。 */
 export interface GameAction extends Partial<MonopolyTradeInput> {
   type: 'PLACE' | 'BID' | 'PLAY' | 'PASS' | 'ROLL' | 'MOVE' | 'XIANGQI_MOVE' | 'XIANGQI_RESIGN' | MonopolyActionType
+    | GoActionType | CheckersActionType | WerewolfActionType
   row?: number
   col?: number
   fromRow?: number
@@ -90,6 +110,16 @@ export interface GameAction extends Partial<MonopolyTradeInput> {
   amount?: number
   redeem?: boolean
   cardId?: string
+  /** 跳棋路径：起点加每一跳落点，不能重复经过同一洞。 */
+  path?: BoardPoint[]
+  /** 狼人杀夜间与发言关注的目标席位。 */
+  targetSeat?: number
+  /** 女巫是否使用解药。 */
+  save?: boolean
+  /** 女巫毒药目标席位。 */
+  poisonTarget?: number
+  /** 发言正文，上限 240 字；AI 席位由服务端写入已校验的模型摘要。 */
+  message?: string
 }
 
 export interface MonopolyPlayer {
@@ -183,6 +213,94 @@ export interface XiangqiView {
   endReason: string
 }
 
+/** 围棋：合法落点、劫点与终局数子均由服务端给出。 */
+export interface GoView {
+  size: 9 | 13 | 19
+  /** 仅当前席位可见；非本人回合或终局时为空。 */
+  legalPoints: BoardPoint[]
+  captures: number[]
+  koPoint: BoardPoint | null
+  passes: number
+  moveNumber: number
+  lastMove: BoardPoint | null
+  endReason: string
+  notation: string
+  territory?: number[][]
+  score?: { black: number; white: number; komi: number; result: string }
+}
+
+export type CheckersVariant = 'CN' | 'INTL'
+
+/** 跳棋：路径合法性与强制吃子由服务端裁决。 */
+export interface CheckersView {
+  variant: CheckersVariant
+  size: number
+  mustCapture: boolean
+  /** 仅当前席位可见；非本人回合或终局时为空。 */
+  legalMoves: GameAction[]
+  lastMove: { path: BoardPoint[]; captures: BoardPoint[]; promoted?: boolean } | null
+  captured: number[]
+  /** 中国跳棋：双方已进入对方阵地的弹珠数。 */
+  progress?: number[]
+  /** 国际跳棋：双方王棋数。 */
+  kings?: number[]
+  quietPlies?: number
+  ply: number
+  endReason: string
+  notation: string
+  /** 中国跳棋双方起始三角，仅用于棋盘绘制。 */
+  zones?: { startA: BoardPoint[]; startB: BoardPoint[] }
+}
+
+export type WerewolfRole = 'WOLF' | 'SEER' | 'WITCH' | 'VILLAGER'
+export type WerewolfChatKind = 'NIGHT' | 'DEATH' | 'SPEECH' | 'VOTE' | 'SYSTEM' | 'REVEAL'
+
+export interface WerewolfPlayer {
+  seat: number
+  alive: boolean
+  votes: number
+  /** 仅在出局或终局后公开。 */
+  role?: WerewolfRole
+}
+
+export interface WerewolfChatMessage {
+  id: number
+  kind: WerewolfChatKind
+  day: number
+  text: string
+  seat?: number
+  targetSeat?: number
+}
+
+export interface WerewolfPrivateInfo {
+  role: WerewolfRole
+  teammates: number[]
+  seerChecks: { seat: number; wolf: boolean; day: number }[]
+  witch: { antidote: boolean; poison: boolean }
+  /** 女巫夜晚可见的当夜袭击目标。 */
+  witchVictim?: number
+}
+
+/** 狼人杀：身份、查验、药水与夜间目标只按席位投影。 */
+export interface WerewolfView {
+  day: number
+  phase: 'NIGHT' | 'DISCUSSION' | 'VOTE' | 'FINISHED'
+  /** 夜晚子阶段：狼人袭击 → 预言家查验 → 女巫用药。 */
+  step?: 'WOLF' | 'SEER' | 'WITCH'
+  alive: boolean[]
+  players: WerewolfPlayer[]
+  chat: WerewolfChatMessage[]
+  speechOrder: number[]
+  voteOrder: number[]
+  votes: Record<string, number>
+  lastDeaths: number[]
+  winReason: string
+  winnerTeam?: 'WOLVES' | 'VILLAGE'
+  you: WerewolfPrivateInfo
+  /** 仅本人回合可见的合法动作。 */
+  actions: GameAction[]
+}
+
 /** 游戏公开状态：其他席位手牌始终隐藏。 */
 export interface GameState {
   type: GameType
@@ -209,6 +327,9 @@ export interface GameState {
   movablePieces?: number[]
   monopoly?: MonopolyView
   xiangqi?: XiangqiView
+  go?: GoView
+  checkers?: CheckersView
+  werewolf?: WerewolfView
 }
 
 export interface MatchPreferences {
@@ -223,6 +344,8 @@ export interface CreateMatch extends MatchPreferences {
   gameType: GameType
   agents: GameAgent[]
   firstPlayer: 'HUMAN' | 'AI' | 'RANDOM'
+  /** 目录声明的变体编号；留空使用目录默认变体。 */
+  variant?: string
 }
 
 /** 仅在回合边界提交；省略 agents 保留原席位配置。 */

@@ -2,7 +2,7 @@
 import type { GameType } from '@/types/game'
 defineProps<{ type: GameType }>()
 const marks = [32, 64, 96, 128, 160, 192, 224]
-const artworkNames: Record<GameType, string> = { GOMOKU: '五子棋棋盘', DOUDIZHU: '扑克牌', AEROPLANE: '飞行棋', MONOPOLY: '海湾城市', XIANGQI: '中国象棋' }
+const artworkNames: Record<GameType, string> = { GOMOKU: '五子棋棋盘', DOUDIZHU: '扑克牌', AEROPLANE: '飞行棋', MONOPOLY: '海湾城市', XIANGQI: '中国象棋', GO: '围棋棋盘', CHECKERS: '跳棋棋盘', WEREWOLF: '狼人杀村庄' }
 </script>
 
 <template>

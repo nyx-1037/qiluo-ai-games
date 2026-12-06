@@ -27,7 +27,7 @@ import java.util.Set;
 public final class GameContracts {
   private GameContracts() {}
 
-  public enum GameType { GOMOKU, DOUDIZHU, AEROPLANE, MONOPOLY, XIANGQI }
+  public enum GameType { GOMOKU, DOUDIZHU, AEROPLANE, MONOPOLY, XIANGQI, GO, CHECKERS, WEREWOLF }
   public enum Mode { HYBRID, TEXT_ONLY, DECISION_ONLY }
   public enum FirstPlayer { HUMAN, AI, RANDOM }
 
@@ -47,11 +47,13 @@ public final class GameContracts {
   public record CreateMatch(
       @NotBlank @Pattern(regexp = "[a-zA-Z0-9_-]{1,64}") String commandId,
       @NotNull GameType gameType,
-      @NotNull @Size(min = 1, max = 3) List<@NotNull @Valid Agent> agents,
+      @NotNull @Size(min = 1, max = 7) List<@NotNull @Valid Agent> agents,
       @NotNull Mode mode,
       @NotNull FirstPlayer firstPlayer,
       @Pattern(regexp = "|none|minimal|low|medium|high") String reasoningEffort,
-      boolean thinkingEnabled) {}
+      boolean thinkingEnabled,
+      /** 目录声明的变体编号；空值表示使用目录默认变体，具体白名单由服务端目录校验。 */
+      @Pattern(regexp = "[a-zA-Z0-9_-]{0,16}") String variant) {}
 
   public record Command(
       @NotBlank @Pattern(regexp = "[a-zA-Z0-9_-]{1,64}") String commandId,
@@ -66,7 +68,7 @@ public final class GameContracts {
       @NotNull Mode mode,
       @Pattern(regexp = "|none|minimal|low|medium|high") String reasoningEffort,
       boolean thinkingEnabled,
-      @Size(min = 1, max = 3) List<@NotNull @Valid Agent> agents) {}
+      @Size(min = 1, max = 7) List<@NotNull @Valid Agent> agents) {}
 
   /** 严格检查动作形状，不接受骰子、行动者身份、胜负或隐式字符串转数字。 */
   @JsonDeserialize(using = ActionReader.class)
@@ -75,15 +77,17 @@ public final class GameContracts {
       if (value == null || !value.path("type").isTextual()) {
         throw new IllegalArgumentException("动作类型无效");
       }
-      Set<String> required = switch (value.path("type").asText()) {
-        case "PLACE" -> Set.of("type", "row", "col");
+      String type = value.path("type").asText();
+      Set<String> required = switch (type) {
+        case "PLACE", "GO_PLACE" -> Set.of("type", "row", "col");
         case "BID" -> Set.of("type", "score");
         case "PLAY" -> Set.of("type", "cards");
         case "MOVE" -> Set.of("type", "piece");
         case "XIANGQI_MOVE" -> Set.of("type", "fromRow", "fromCol", "toRow", "toCol");
         case "XIANGQI_RESIGN", "PASS", "ROLL", "ESTATE_ROLL", "BUY_PROPERTY", "DECLINE_PURCHASE",
             "AUCTION_WITHDRAW", "FINISH_BUILD_REQUESTS", "FINISH_MANAGEMENT", "PAY_JAIL",
-            "DECLARE_BANKRUPTCY", "ACCEPT_TRADE", "REJECT_TRADE" -> Set.of("type");
+            "DECLARE_BANKRUPTCY", "ACCEPT_TRADE", "REJECT_TRADE", "GO_PASS", "GO_RESIGN",
+            "WEREWOLF_NIGHT", "WEREWOLF_SPEAK" -> Set.of("type");
         case "AUCTION_BID" -> Set.of("type", "amount");
         case "REQUEST_BUILD", "SELL_BUILDING", "SELL_GROUP", "MORTGAGE", "REDEEM" ->
             Set.of("type", "propertyId");
@@ -92,14 +96,23 @@ public final class GameContracts {
         case "PROPOSE_TRADE", "COUNTER_TRADE" -> Set.of("type", "targetSeat", "giveCash",
             "receiveCash", "giveProperties", "receiveProperties", "giveCards", "receiveCards",
             "redeemProperties");
+        case "CHECKERS_MOVE" -> Set.of("type", "path");
+        case "WEREWOLF_VOTE" -> Set.of("type", "targetSeat");
         default -> throw new IllegalArgumentException("动作类型无效");
+      };
+      // 狼人杀夜间与发言按角色可选携带目标、药水与发言正文；其余动作仍要求字段精确匹配。
+      Set<String> optional = switch (type) {
+        case "WEREWOLF_NIGHT" -> Set.of("targetSeat", "save", "poisonTarget");
+        case "WEREWOLF_SPEAK" -> Set.of("targetSeat", "message");
+        default -> Set.of();
       };
       Set<String> actual = new HashSet<>();
       value.fieldNames().forEachRemaining(actual::add);
-      if (!actual.equals(required)) {
+      if (!actual.containsAll(required) || !actual.stream()
+          .allMatch(field -> required.contains(field) || optional.contains(field))) {
         throw new IllegalArgumentException("动作字段不匹配");
       }
-      for (String field : required) {
+      for (String field : actual) {
         JsonNode entry = value.get(field);
         switch (field) {
           case "type", "cards" -> { }
@@ -108,16 +121,24 @@ public final class GameContracts {
               throw new IllegalArgumentException("赎回选择必须为布尔值");
             }
           }
+          case "save" -> {
+            if (!entry.isBoolean()) {
+              throw new IllegalArgumentException("解药选择必须为布尔值");
+            }
+          }
           case "cardId" -> jailCard(entry);
           case "giveProperties", "receiveProperties", "redeemProperties" -> properties(entry);
           case "giveCards", "receiveCards" -> jailCards(entry);
+          case "path" -> path(entry);
+          case "message" -> message(entry);
           default -> {
             long max = switch (field) {
-              case "row", "col" -> 14;
+              case "row", "col" -> "GO_PLACE".equals(type) ? 18 : 14;
               case "fromRow", "toRow" -> 9;
               case "fromCol", "toCol" -> 8;
               case "propertyId" -> 39;
               case "amount", "giveCash", "receiveCash" -> 1_000_000_000_000L;
+              case "targetSeat", "poisonTarget" -> type.startsWith("WEREWOLF_") ? 7 : 3;
               default -> 3;
             };
             if (!entry.isIntegralNumber() || !entry.canConvertToLong()
@@ -144,6 +165,36 @@ public final class GameContracts {
         }
       }
       value = value.deepCopy();
+    }
+
+    /** 跳棋路径是 17×17 中国跳棋与 8×8 国际跳棋的并集上界，坐标与重复由引擎再裁决。 */
+    private static void path(JsonNode value) {
+      if (!value.isArray() || value.size() < 2 || value.size() > 24) {
+        throw new IllegalArgumentException("跳棋路径无效");
+      }
+      Set<String> unique = new HashSet<>();
+      for (JsonNode point : value) {
+        if (!point.isObject() || point.size() != 2 || !point.has("row") || !point.has("col")) {
+          throw new IllegalArgumentException("跳棋路径点无效");
+        }
+        JsonNode row = point.get("row");
+        JsonNode col = point.get("col");
+        if (!row.isIntegralNumber() || !row.canConvertToInt() || row.intValue() < 0
+            || row.intValue() > 16 || !col.isIntegralNumber() || !col.canConvertToInt()
+            || col.intValue() < 0 || col.intValue() > 16) {
+          throw new IllegalArgumentException("跳棋路径坐标无效");
+        }
+        if (!unique.add(row.intValue() + "," + col.intValue())) {
+          throw new IllegalArgumentException("跳棋路径不能重复经过同一洞");
+        }
+      }
+    }
+
+    /** 发言正文只允许玩家或模型提交有界文本，不能夹带额外结构。 */
+    private static void message(JsonNode value) {
+      if (!value.isTextual() || value.textValue().length() > 240) {
+        throw new IllegalArgumentException("发言正文无效");
+      }
     }
 
     private static void properties(JsonNode values) {

@@ -63,6 +63,7 @@ export const createMatch = (data: CreateMatch, signal?: AbortSignal) => matchRes
   commandId: data.commandId, gameType: data.gameType, firstPlayer: data.firstPlayer,
   agents: data.agents.map(normalizeAgent), mode: data.mode,
   reasoningEffort: data.reasoningEffort ?? '', thinkingEnabled: data.thinkingEnabled,
+  variant: data.variant ?? '',
 }, { signal }))
 export const getMatch = (id: string, signal?: AbortSignal) => matchResponse(gameRequest.get<ApiResponse<GameMatch>>(path(id), { signal }))
 export const getMatchUpdates = (id: string, afterSeq: number, signal?: AbortSignal) => matchResponse(gameRequest.get<ApiResponse<GameMatch>>(`${path(id)}/updates`, { params: { afterSeq }, signal }))

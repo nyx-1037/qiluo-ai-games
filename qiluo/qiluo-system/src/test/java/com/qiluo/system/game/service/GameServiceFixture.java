@@ -80,7 +80,7 @@ class GameServiceFixture {
   CreateMatch create(GameType type, FirstPlayer first) {
     int count = type == GameType.DOUDIZHU ? 2 : 1;
     return new CreateMatch("create_" + ids.incrementAndGet(), type,
-        java.util.Collections.nCopies(count, agent()), Mode.HYBRID, first, "", false);
+        java.util.Collections.nCopies(count, agent()), Mode.HYBRID, first, "", false, null);
   }
 
   Payload model(String kind) {

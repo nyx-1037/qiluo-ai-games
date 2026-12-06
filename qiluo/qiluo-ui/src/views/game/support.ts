@@ -4,7 +4,7 @@ import { gameErrorText } from '@/api/game'
 import { useUserStore } from '@/stores/user'
 import type { GameAgent, GameModel, GameQuota, GameReplay, GameType, ReasoningEffort } from '@/types/game'
 
-export const gameNames: Record<GameType | 'ADVENTURE', string> = { GOMOKU: '五子棋', DOUDIZHU: '斗地主', AEROPLANE: '飞行棋', MONOPOLY: '海湾大富翁', XIANGQI: '中国象棋', ADVENTURE: '文字冒险' }
+export const gameNames: Record<GameType | 'ADVENTURE', string> = { GOMOKU: '五子棋', DOUDIZHU: '斗地主', AEROPLANE: '飞行棋', MONOPOLY: '海湾大富翁', XIANGQI: '中国象棋', GO: '围棋', CHECKERS: '跳棋', WEREWOLF: 'AI 狼人杀', ADVENTURE: '文字冒险' }
 export const matchPlayPath = (match: { gameType: string; id: string }) => match.gameType === 'ADVENTURE'
   ? `/game/adventure/play/${encodeURIComponent(match.id)}` : `/game/play/${encodeURIComponent(match.id)}`
 export const statusNames = { PLAYING: '进行中', FINISHED: '已结束', ABANDONED: '已放弃' }
