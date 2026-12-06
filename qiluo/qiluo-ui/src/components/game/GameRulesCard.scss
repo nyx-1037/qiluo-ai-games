@@ -1,0 +1,37 @@
+// 规则卡独立命名空间：可折叠 <details>，不依赖页面级 .ql-rules 样式。
+.ql-rules-card {
+  min-width: 0;
+  border: 1px solid var(--ql-border);
+  border-radius: 8px;
+  background: var(--ql-bg);
+  color: var(--ql-text);
+  overflow-wrap: anywhere;
+}
+.ql-rules-card__summary {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 48px;
+  padding: 12px 16px;
+  cursor: pointer;
+  list-style: none;
+}
+.ql-rules-card__summary::-webkit-details-marker { display: none; }
+.ql-rules-card__title { font-size: 16px; font-weight: 600; }
+.ql-rules-card__hint { margin-left: auto; color: var(--ql-primary); font-size: 12px; white-space: nowrap; }
+.ql-rules-card__body { display: grid; gap: 12px; padding: 0 16px 16px; }
+.ql-rules-eyebrow {
+  color: var(--ql-primary);
+  font: 10px 'JetBrains Mono', monospace;
+  letter-spacing: .16em;
+  text-transform: uppercase;
+}
+.ql-rules-meta { display: flex; flex-wrap: wrap; gap: 6px; margin: 0; }
+.ql-rules-meta > div { display: inline-flex; align-items: baseline; gap: 5px; padding: 3px 8px; border: 1px solid var(--ql-border); border-radius: 999px; font-size: 11px; }
+.ql-rules-meta dt { color: var(--ql-text-secondary); }
+.ql-rules-meta dd { margin: 0; font-weight: 600; }
+.ql-rules-card ol { display: grid; gap: 10px; margin: 0; padding: 0; list-style: none; }
+.ql-rules-card li { display: grid; grid-template-columns: 20px minmax(0, 1fr); gap: 8px; padding-top: 10px; border-top: 1px solid var(--ql-border); }
+.ql-rules-card li > span { color: var(--ql-primary); font-size: 11px; padding-top: 2px; }
+.ql-rules-card li > p { margin: 0; color: var(--ql-text-secondary); font-size: 13px; line-height: 1.75; }
+.ql-rules-version { margin: 0; color: var(--ql-text-secondary); font-size: 11px; }

@@ -285,8 +285,8 @@ export interface WerewolfPrivateInfo {
 export interface WerewolfView {
   day: number
   phase: 'NIGHT' | 'DISCUSSION' | 'VOTE' | 'FINISHED'
-  /** 夜晚子阶段：狼人袭击 → 预言家查验 → 女巫用药。 */
-  step?: 'WOLF' | 'SEER' | 'WITCH'
+  /** 夜晚子阶段：狼人袭击 → 预言家查验 → 女巫用药；非夜晚为 null。 */
+  step?: 'WOLF' | 'SEER' | 'WITCH' | null
   alive: boolean[]
   players: WerewolfPlayer[]
   chat: WerewolfChatMessage[]
@@ -295,7 +295,7 @@ export interface WerewolfView {
   votes: Record<string, number>
   lastDeaths: number[]
   winReason: string
-  winnerTeam?: 'WOLVES' | 'VILLAGE'
+  winnerTeam?: 'WOLVES' | 'VILLAGE' | null
   you: WerewolfPrivateInfo
   /** 仅本人回合可见的合法动作。 */
   actions: GameAction[]

@@ -34,6 +34,64 @@ const artworkNames: Record<GameType, string> = { GOMOKU: '五子棋棋盘', DOUD
       </g>
       <g transform="translate(128 40)"><ellipse cy="4" rx="20" ry="20" fill="var(--ql-game-line)" /><circle r="20" fill="var(--ql-bg)" stroke="var(--ql-game-line)" /><circle r="16" stroke="var(--ql-text)" /><text y="7" text-anchor="middle" font-family="serif" font-size="23" fill="var(--ql-text)">将</text></g>
     </g>
+    <g v-else-if="type === 'WEREWOLF'">
+      <g transform="translate(44 22)">
+        <circle cx="212" cy="42" r="34" fill="var(--ql-game-warm)" />
+        <circle cx="226" cy="34" r="34" fill="var(--ql-game-soft)" />
+        <circle v-for="point in [[38,28],[70,18],[118,34],[168,18],[248,78],[272,46]]" :key="point.join('-')" :cx="point[0]" :cy="point[1]" r="1.6" fill="var(--ql-warning)" />
+        <path d="M10 168L48 118L76 146L110 96L146 144L178 112L210 150L246 122L284 168Z" fill="var(--ql-game-line)" opacity=".32" />
+        <path d="M8 170H286" stroke="var(--ql-game-line)" />
+        <g transform="translate(26 62)"><rect width="104" height="42" rx="10" fill="var(--ql-bg)" stroke="var(--ql-game-line)" /><text x="12" y="26" font-size="11" fill="var(--ql-text-secondary)" font-family="serif">今晚谁在说谎？</text><path d="M20 42L28 52L36 42Z" fill="var(--ql-bg)" stroke="var(--ql-game-line)" /></g>
+        <g transform="translate(126 100)"><rect width="92" height="38" rx="10" fill="var(--ql-game-warm)" stroke="var(--ql-warning)" /><text x="11" y="23" font-size="11" fill="var(--ql-text)" font-family="serif">我是好人</text></g>
+        <g transform="translate(202 144)" fill="var(--ql-warning)"><circle cx="8" cy="8" r="2.6" /><circle cx="24" cy="8" r="2.6" /><path d="M3 2L9 0L13 4M19 2L25 0L29 4" stroke="var(--ql-game-line)" stroke-width="2" fill="none" /></g>
+      </g>
+    </g>
+    <g v-else-if="type === 'CHECKERS'" transform="translate(48 14)">
+      <path d="M128 12L150 50H190L168 86L190 122H150L128 160L106 122H66L88 86L66 50H106Z" fill="var(--ql-game-board)" stroke="var(--ql-game-line)" stroke-width="2" stroke-linejoin="round" />
+      <g fill="var(--ql-primary)">
+        <circle cx="128" cy="34" r="8" /><circle cx="112" cy="44" r="8" /><circle cx="144" cy="44" r="8" />
+        <circle cx="96" cy="54" r="8" /><circle cx="128" cy="54" r="8" /><circle cx="160" cy="54" r="8" />
+      </g>
+      <g fill="var(--ql-success)">
+        <circle cx="128" cy="138" r="8" /><circle cx="112" cy="128" r="8" /><circle cx="144" cy="128" r="8" />
+        <circle cx="96" cy="118" r="8" /><circle cx="128" cy="118" r="8" /><circle cx="160" cy="118" r="8" />
+      </g>
+      <g fill="var(--ql-game-line)" opacity=".55">
+        <circle cx="128" cy="74" r="4" /><circle cx="112" cy="84" r="4" /><circle cx="144" cy="84" r="4" />
+        <circle cx="96" cy="94" r="4" /><circle cx="128" cy="94" r="4" /><circle cx="160" cy="94" r="4" />
+      </g>
+      <g transform="translate(212 122) rotate(8)">
+        <rect width="78" height="78" rx="6" fill="var(--ql-game-card)" stroke="var(--ql-game-line)" />
+        <path d="M0 19.5H78M0 39H78M0 58.5H78M19.5 0V78M39 0V78M58.5 0V78" stroke="var(--ql-game-line)" />
+        <circle cx="19.5" cy="19.5" r="7" fill="var(--ql-game-card-ink)" />
+        <circle cx="58.5" cy="19.5" r="7" fill="var(--ql-game-red)" />
+      </g>
+    </g>
+    <g v-else-if="type === 'GO'" transform="translate(54 12)">
+      <rect x="0" y="0" width="214" height="204" rx="8" fill="var(--ql-game-board)" stroke="var(--ql-game-line)" />
+      <g stroke="var(--ql-game-line)" stroke-width=".8">
+        <path v-for="n in 9" :key="n" :d="`M25 ${25 + (n - 1) * 20}H185M${25 + (n - 1) * 20} 25V185`" />
+      </g>
+      <g fill="var(--ql-game-line)">
+        <circle cx="65" cy="65" r="2.4" /><circle cx="105" cy="65" r="2.4" /><circle cx="145" cy="65" r="2.4" />
+        <circle cx="65" cy="105" r="2.4" /><circle cx="105" cy="105" r="2.4" /><circle cx="145" cy="105" r="2.4" />
+        <circle cx="65" cy="145" r="2.4" /><circle cx="105" cy="145" r="2.4" /><circle cx="145" cy="145" r="2.4" />
+      </g>
+      <circle cx="85" cy="85" r="10" fill="var(--ql-game-black)" />
+      <circle cx="105" cy="105" r="10" fill="var(--ql-game-white)" stroke="var(--ql-game-line)" />
+      <circle cx="125" cy="85" r="10" fill="var(--ql-game-black)" />
+      <circle cx="85" cy="125" r="10" fill="var(--ql-game-white)" stroke="var(--ql-game-line)" />
+      <circle cx="145" cy="125" r="10" fill="var(--ql-game-black)" />
+      <circle cx="105" cy="105" r="2.4" fill="var(--ql-primary)" />
+      <g transform="translate(196 128) rotate(18)">
+        <path d="M0 0H54L40 30H14Z" fill="var(--ql-game-warm)" stroke="var(--ql-game-line)" />
+        <path d="M14 30L8 58M40 30L46 58" stroke="var(--ql-game-line)" />
+      </g>
+      <g transform="translate(196 18)">
+        <path d="M0 14C0 4 10 0 18 0S36 4 36 14V24H0Z" fill="var(--ql-bg)" stroke="var(--ql-game-line)" />
+        <path d="M36 8C46 8 46 22 36 22" fill="none" stroke="var(--ql-game-line)" />
+      </g>
+    </g>
     <g v-else transform="translate(80 14)">
       <rect x="0" y="0" width="198" height="192" rx="8" fill="var(--ql-bg)" stroke="var(--ql-game-line)" />
       <path d="M48 36H160V154H38V76H120V114H80" stroke="var(--ql-game-line)" stroke-width="20" stroke-linejoin="round" />

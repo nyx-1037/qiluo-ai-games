@@ -1,0 +1,106 @@
+// Q 版头像：纯 SVG/CSS 绘制，颜色一律取 --ql-* 派生色；动画类只在未开启 reducedMotion 时由组件输出。
+.ql-chibi {
+  --ql-chibi-skin: color-mix(in srgb, var(--ql-warning) 16%, var(--ql-bg));
+  --ql-chibi-ink: var(--ql-text);
+  --ql-chibi-cheek: color-mix(in srgb, var(--ql-danger) 34%, var(--ql-bg));
+  --ql-chibi-water: color-mix(in srgb, var(--ql-primary) 40%, var(--ql-bg));
+  display: block;
+  flex-shrink: 0;
+  overflow: visible;
+}
+
+html.dark .ql-chibi {
+  --ql-chibi-skin: color-mix(in srgb, var(--ql-text) 84%, var(--ql-warning));
+  --ql-chibi-ink: var(--ql-bg-body);
+  --ql-chibi-cheek: color-mix(in srgb, var(--ql-danger) 46%, var(--ql-text));
+  --ql-chibi-water: color-mix(in srgb, var(--ql-primary) 55%, var(--ql-text));
+}
+
+.ql-chibi__card { fill: var(--ql-chibi-glow); stroke: var(--ql-border); stroke-width: 1; }
+.ql-chibi__body { fill: var(--ql-chibi-main); }
+.ql-chibi__collar { fill: var(--ql-chibi-accent); }
+.ql-chibi__face { fill: var(--ql-chibi-skin); stroke: var(--ql-chibi-ink); stroke-width: 1.2; }
+.ql-chibi__hair { fill: var(--ql-chibi-main); }
+.ql-chibi__lock { fill: var(--ql-chibi-deep); }
+.ql-chibi__shine { fill: var(--ql-chibi-light); }
+.ql-chibi__eye { fill: var(--ql-chibi-ink); }
+.ql-chibi__eye-line { fill: none; stroke: var(--ql-chibi-ink); stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
+.ql-chibi__cheek { fill: var(--ql-chibi-cheek); opacity: .6; }
+.ql-chibi__mouth { fill: none; stroke: var(--ql-chibi-ink); stroke-width: 1.6; stroke-linecap: round; stroke-linejoin: round; }
+.ql-chibi__mouth--open { fill: var(--ql-chibi-ink); }
+.ql-chibi__crest { fill: var(--ql-chibi-deep); }
+.ql-chibi__crest-line { fill: none; stroke: var(--ql-chibi-deep); stroke-width: 1.6; stroke-linecap: round; }
+.ql-chibi__crest-dot { fill: var(--ql-chibi-accent); stroke: var(--ql-chibi-deep); stroke-width: 1.2; }
+.ql-chibi__star { fill: var(--ql-chibi-accent); }
+.ql-chibi__dot { fill: var(--ql-chibi-light); stroke: var(--ql-chibi-deep); stroke-width: 1; }
+.ql-chibi__tear-drop { fill: var(--ql-chibi-water); stroke: var(--ql-chibi-ink); stroke-width: .8; }
+
+// 微动效：呼吸、头部轻摆、眨眼、星光、思考气泡与泪滴。
+.ql-chibi__breathe { transform-box: fill-box; transform-origin: 50% 100%; animation: ql-chibi-breathe 4.6s ease-in-out infinite; }
+.ql-chibi__sway { transform-box: fill-box; transform-origin: 50% 100%; animation: ql-chibi-sway 6.2s ease-in-out infinite; }
+.ql-chibi__blink { transform-box: fill-box; transform-origin: 50% 50%; animation: ql-chibi-blink 6.6s ease-in-out infinite; }
+.ql-chibi__twinkle { transform-box: fill-box; transform-origin: 50% 50%; animation: ql-chibi-twinkle 1.4s ease-in-out infinite; }
+.ql-chibi__think { transform-box: fill-box; transform-origin: 50% 100%; animation: ql-chibi-think 1.6s ease-in-out infinite; }
+.ql-chibi__tear { transform-box: fill-box; transform-origin: 50% 0; animation: ql-chibi-tear 2.4s ease-in-out infinite; }
+
+.ql-chibi--think .ql-chibi__sway { animation-duration: 3.2s; }
+.ql-chibi--win .ql-chibi__breathe { animation: ql-chibi-hop 1.4s ease-in-out infinite; }
+.ql-chibi--win .ql-chibi__sway { animation-duration: 3.2s; }
+.ql-chibi--lose .ql-chibi__sway { animation: ql-chibi-droop .7s ease-out forwards; }
+
+.ql-chibi.is-reduced,
+.ql-chibi.is-reduced * {
+  animation: none !important;
+  transition: none !important;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .ql-chibi,
+  .ql-chibi * {
+    animation: none !important;
+    transition: none !important;
+  }
+}
+
+@keyframes ql-chibi-breathe {
+  0%, 100% { transform: translateY(0) scaleY(1); }
+  50% { transform: translateY(-0.6%) scaleY(1.02); }
+}
+
+@keyframes ql-chibi-sway {
+  0%, 100% { transform: rotate(-1.6deg); }
+  50% { transform: rotate(1.8deg); }
+}
+
+@keyframes ql-chibi-blink {
+  0%, 91%, 100% { transform: scaleY(1); }
+  93%, 96% { transform: scaleY(0.1); }
+  98% { transform: scaleY(1); }
+}
+
+@keyframes ql-chibi-twinkle {
+  0%, 100% { opacity: .35; transform: scale(0.78); }
+  50% { opacity: 1; transform: scale(1.12); }
+}
+
+@keyframes ql-chibi-think {
+  0%, 100% { opacity: .45; transform: translateY(0); }
+  50% { opacity: 1; transform: translateY(-1.2px); }
+}
+
+@keyframes ql-chibi-tear {
+  0%, 15% { opacity: 0; transform: translateY(-1px) scale(.7); }
+  40%, 72% { opacity: 1; transform: translateY(0) scale(1); }
+  100% { opacity: 0; transform: translateY(4px) scale(.9); }
+}
+
+@keyframes ql-chibi-hop {
+  0%, 100% { transform: translateY(0); }
+  25% { transform: translateY(-4%); }
+  50% { transform: translateY(0); }
+  75% { transform: translateY(-4%); }
+}
+
+@keyframes ql-chibi-droop {
+  to { transform: rotate(3deg) translateY(1.5%); }
+}

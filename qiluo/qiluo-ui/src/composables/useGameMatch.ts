@@ -26,10 +26,13 @@ export function useGameMatch(id: Ref<string>, enabled: Readonly<Ref<boolean>> = 
   let elapsedBase = 0
   let receivedAt = 0
   const playing = computed(() => match.value?.status === 'PLAYING' && !match.value.state.finished)
-  // 人类破产不代表整局结束；默认暂停新收费任务，允许在途任务只读收尾。
+  // 人类破产或狼人杀出局不代表整局结束；默认暂停新收费任务，允许在途任务只读收尾。
   const spectating = ref(false)
-  const humanEliminated = computed(() => playing.value && match.value?.gameType === 'MONOPOLY'
-    && match.value.state.monopoly?.players.some((player) => player.seat === match.value?.humanSeat && player.bankrupt) === true)
+  const humanEliminated = computed(() => playing.value && match.value !== undefined && (
+    (match.value.gameType === 'MONOPOLY'
+      && match.value.state.monopoly?.players.some((player) => player.seat === match.value?.humanSeat && player.bankrupt) === true)
+    || (match.value.gameType === 'WEREWOLF'
+      && match.value.state.werewolf?.alive[match.value.humanSeat] === false)))
   const spectatorPaused = computed(() => humanEliminated.value && !spectating.value)
   const aiPaused = computed(() => pauseAi.value || spectatorPaused.value)
   const jobPending = computed(() => playing.value && !!match.value?.job && pendingPhases.has(match.value.job.phase))

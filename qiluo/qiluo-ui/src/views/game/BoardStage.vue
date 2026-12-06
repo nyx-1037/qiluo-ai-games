@@ -6,6 +6,9 @@ import DoudizhuBoard from '@/components/game/DoudizhuBoard.vue'
 import AeroplaneBoard from '@/components/game/AeroplaneBoard.vue'
 import MonopolyBoard from '@/components/game/MonopolyBoard.vue'
 import XiangqiBoard from '@/components/game/XiangqiBoard.vue'
+import GoBoard from '@/components/game/GoBoard.vue'
+import CheckersBoard from '@/components/game/CheckersBoard.vue'
+import WerewolfChat from '@/components/game/WerewolfChat.vue'
 import { cardPattern, suggestCards } from './cardHints'
 const props = defineProps<{ state: GameState; seats: GameSeat[]; humanSeat: number; disabled?: boolean; busy?: boolean; readonly?: boolean; reducedMotion?: boolean }>()
 const emit = defineEmits<{ action: [action: GameAction] }>()
@@ -30,4 +33,7 @@ watch(selected, () => { hintMessage.value = '' }, { flush: 'sync' })
   <aeroplane-board v-else-if="state.type === 'AEROPLANE'" v-bind="props" @action="emit('action', $event)" />
   <monopoly-board v-else-if="state.type === 'MONOPOLY'" v-bind="props" @action="emit('action', $event)" />
   <xiangqi-board v-else-if="state.type === 'XIANGQI'" v-bind="props" @action="emit('action', $event)" />
+  <go-board v-else-if="state.type === 'GO'" v-bind="props" @action="emit('action', $event)" />
+  <checkers-board v-else-if="state.type === 'CHECKERS'" v-bind="props" @action="emit('action', $event)" />
+  <werewolf-chat v-else-if="state.type === 'WEREWOLF'" v-bind="props" @action="emit('action', $event)" />
 </template>

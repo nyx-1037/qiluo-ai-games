@@ -116,7 +116,7 @@ describe('输入白名单与缺省归一化', () => {
     const dirty = { ...raw, simulated: true, owner: 99 } as unknown as GameAgent
     const input = { commandId: 'create-command', gameType: 'GOMOKU', agents: [dirty], firstPlayer: 'HUMAN', mode: 'HYBRID', thinkingEnabled: false, simulated: true, version: 99 } as unknown as CreateMatch
     await createMatch(input)
-    expect(body()).toEqual({ commandId: 'create-command', gameType: 'GOMOKU', agents: [{ ...agent, textModelId: null, decisionModelId: null }], firstPlayer: 'HUMAN', mode: 'HYBRID', reasoningEffort: '', thinkingEnabled: false })
+    expect(body()).toEqual({ commandId: 'create-command', gameType: 'GOMOKU', agents: [{ ...agent, textModelId: null, decisionModelId: null }], firstPlayer: 'HUMAN', mode: 'HYBRID', reasoningEffort: '', thinkingEnabled: false, variant: '' })
     reply(raw)
     expect(gameData(await saveAgent(dirty))).toEqual({ ...agent, textModelId: null, decisionModelId: null })
     expect(body()).toEqual({ ...agent, textModelId: null, decisionModelId: null })

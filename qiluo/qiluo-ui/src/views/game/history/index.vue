@@ -9,7 +9,7 @@ import type { GameReplay } from '@/types/game'
 import GameFeedback from '@/components/game/GameFeedback.vue'
 import MonopolyIcon from '@/components/game/MonopolyIcon.vue'
 import BoardStage from '../BoardStage.vue'
-import { dateLabel, eventNames, gameNames, matchPlayPath, replayTimeline, statusNames, useDebouncedQuery, useGamePage, useGameRoute } from '../support'
+import { dateLabel, eventNames, gameGlyphs, gameNames, matchPlayPath, replayTimeline, statusNames, useDebouncedQuery, useGamePage, useGameRoute } from '../support'
 import '@/styles/game.scss'
 
 const route = useRoute()
@@ -172,7 +172,7 @@ onBeforeUnmount(() => { deactivate(); document.removeEventListener('visibilitych
     <div v-if="!loading" class="ql-history-list">
       <article v-for="match in filtered" :key="match.id" class="ql-history-row ql-panel">
         <div class="ql-history-game">
-          <span class="ql-game-glyph ql-monopoly-skin"><monopoly-icon v-if="match.gameType === 'MONOPOLY'" kind="house" /><template v-else>{{ match.gameType === 'XIANGQI' ? '象' : match.gameType === 'ADVENTURE' ? '书' : match.gameType === 'GOMOKU' ? '五' : match.gameType === 'DOUDIZHU' ? '牌' : '飞' }}</template></span>
+          <span class="ql-game-glyph ql-monopoly-skin"><monopoly-icon v-if="match.gameType === 'MONOPOLY'" kind="house" /><template v-else>{{ gameGlyphs[match.gameType] }}</template></span>
           <div><h3>{{ gameNames[match.gameType] }} <n-tag size="small" :type="match.status === 'PLAYING' ? 'info' : 'default'">{{ statusNames[match.status] }}</n-tag></h3>
             <p class="ql-muted">{{ dateLabel(match.updatedAt) }} · {{ match.gameType === 'ADVENTURE' ? `第 ${match.chapter} / ${match.chapterCount} 章` : `最近 ${match.moves.length} 条动作` }}</p>
             <p class="ql-muted">{{ match.ruleVersion }}</p>

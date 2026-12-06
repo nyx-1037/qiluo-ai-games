@@ -1,0 +1,106 @@
+// 狼人杀展示层：颜色全部继承站点主题变量，不内联颜色字面量；规则与数据均来自服务端投影。
+.ql-ww, .ql-ww-side {
+  color: var(--ql-text); font-size: 13px; line-height: 1.6; min-width: 0;
+
+  *, *::before, *::after { box-sizing: border-box; }
+  p { margin: 0; overflow-wrap: anywhere; }
+  h3 { margin: 0; font-size: 13px; }
+  ul { margin: 0; padding-left: 16px; }
+  button { font: inherit; touch-action: manipulation; }
+  button:focus-visible, summary:focus-visible, textarea:focus-visible { outline: 2px solid var(--ql-ring); outline-offset: 2px; }
+  .ql-ww-chip {
+    display: inline-flex; align-items: center; padding: 1px 8px; border: 1px solid var(--ql-border); border-radius: 999px;
+    background: var(--ql-bg); color: var(--ql-text-secondary); font-size: 11px; white-space: nowrap;
+  }
+  .ql-ww-chip.is-wolf { border-color: color-mix(in srgb, var(--ql-danger) 45%, var(--ql-border)); background: color-mix(in srgb, var(--ql-danger) 10%, var(--ql-bg)); color: var(--ql-danger); }
+  .ql-ww-chip.is-seer { border-color: color-mix(in srgb, var(--ql-primary) 45%, var(--ql-border)); background: var(--ql-game-soft); color: var(--ql-primary); }
+  .ql-ww-chip.is-witch { border-color: color-mix(in srgb, var(--ql-warning) 55%, var(--ql-border)); background: var(--ql-game-warm); color: color-mix(in srgb, var(--ql-warning) 70%, var(--ql-text)); }
+  .ql-ww-chip.is-villager { border-color: color-mix(in srgb, var(--ql-success) 40%, var(--ql-border)); background: color-mix(in srgb, var(--ql-success) 8%, var(--ql-bg)); color: var(--ql-success); }
+}
+
+.ql-ww {
+  display: flex; flex-direction: column; width: 100%; height: min(68vh, 720px); min-height: 420px; overflow: hidden;
+  border: 1px solid var(--ql-border); border-radius: 8px; background: var(--ql-bg);
+  .ql-ww-head { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px; padding: 10px 12px; border-bottom: 1px solid var(--ql-border); }
+  .ql-ww-head-title { min-width: 0; }
+  .ql-ww-head-title strong { display: block; font-size: 14px; }
+  .ql-ww-head-title span { display: block; color: var(--ql-text-secondary); font-size: 11px; }
+
+  // 私密信息只渲染 you 投影；折叠块便于小屏让出聊天高度。
+  .ql-ww-private { margin: 8px 12px 0; padding: 8px 12px; border: 1px solid var(--ql-border); border-radius: 8px; background: var(--ql-game-soft); }
+  .ql-ww-private summary { min-height: 32px; cursor: pointer; font-weight: 600; }
+  .ql-ww-private-body { display: grid; gap: 4px; font-size: 12px; }
+  .ql-ww-private-body .ql-muted { font-size: 12px; }
+
+  .ql-ww-stream { flex: 1; min-height: 0; display: flex; flex-direction: column; gap: 10px; padding: 12px; overflow-y: auto; overscroll-behavior: contain; scrollbar-width: thin; }
+  .ql-ww-day { display: flex; align-items: center; gap: 10px; color: var(--ql-text-secondary); font-size: 11px; }
+  .ql-ww-day::before, .ql-ww-day::after { content: ''; flex: 1; height: 1px; background: var(--ql-border); }
+  .ql-ww-center { display: flex; justify-content: center; }
+  .ql-ww-system { max-width: 88%; padding: 4px 10px; border: 1px solid var(--ql-border); border-radius: 999px; background: var(--ql-game-soft); color: var(--ql-text-secondary); font-size: 12px; text-align: center; overflow-wrap: anywhere; }
+  .ql-ww-vote { display: inline-flex; flex-wrap: wrap; align-items: center; gap: 6px; padding: 4px 10px; border: 1px solid var(--ql-border); border-radius: 8px; background: var(--ql-bg); font-size: 12px; }
+  .ql-ww-vote-arrow { color: var(--ql-primary); }
+  .ql-ww-vote-text { color: var(--ql-text-secondary); }
+  .ql-ww-death { width: min(100%, 520px); padding: 10px 12px; border: 1px solid color-mix(in srgb, var(--ql-danger) 45%, var(--ql-border)); border-radius: 8px; background: color-mix(in srgb, var(--ql-danger) 8%, var(--ql-bg)); text-align: center; }
+  .ql-ww-death strong { display: block; }
+  .ql-ww-death p { color: var(--ql-text-secondary); font-size: 12px; }
+  .ql-ww-row { display: flex; align-items: flex-end; gap: 8px; max-width: 92%; }
+  .ql-ww-row.self { flex-direction: row-reverse; margin-left: auto; }
+  .ql-ww-body { min-width: 0; display: flex; flex-direction: column; gap: 2px; }
+  .ql-ww-row.self .ql-ww-body { align-items: flex-end; }
+  .ql-ww-meta { display: flex; flex-wrap: wrap; gap: 6px; color: var(--ql-text-secondary); font-size: 11px; }
+  .ql-ww-meta strong { color: var(--ql-text); }
+  .ql-ww-bubble { padding: 8px 10px; border: 1px solid var(--ql-border); border-radius: 12px 12px 12px 4px; background: var(--ql-bg-muted); white-space: pre-wrap; overflow-wrap: anywhere; }
+  .ql-ww-row.self .ql-ww-bubble { border-color: var(--ql-primary); border-radius: 12px 12px 4px 12px; background: var(--ql-game-soft); }
+
+  // 行动区是列容器最后一项，天然固定在底部；内容超长时在自身内部滚动。
+  .ql-ww-composer { flex: none; max-height: 52%; padding: 10px 12px max(10px, env(safe-area-inset-bottom)); border-top: 1px solid var(--ql-border); background: var(--ql-bg); overflow-y: auto; overscroll-behavior: contain; }
+  .ql-ww-panel { display: grid; gap: 8px; }
+  .ql-ww-label { color: var(--ql-text-secondary); font-size: 12px; }
+  .ql-ww-input { width: 100%; min-height: 56px; max-height: 140px; padding: 8px 10px; border: 1px solid var(--ql-border); border-radius: 8px; background: var(--ql-bg); color: var(--ql-text); font: inherit; resize: vertical; }
+  .ql-ww-input:disabled { background: var(--ql-bg-muted); cursor: not-allowed; }
+  .ql-ww-bar { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px; }
+  .ql-ww-count { color: var(--ql-text-secondary); font-size: 11px; font-variant-numeric: tabular-nums; }
+  .ql-ww-note { color: var(--ql-text-secondary); font-size: 12px; }
+  .ql-ww-hint { padding: 8px 0; color: var(--ql-text-secondary); font-size: 12px; text-align: center; }
+  .ql-ww-targets { display: grid; grid-template-columns: repeat(auto-fill, minmax(112px, 1fr)); gap: 6px; }
+  .ql-ww-target, .ql-ww-button { display: flex; align-items: center; justify-content: space-between; gap: 6px; min-height: 44px; padding: 6px 12px; border: 1px solid var(--ql-border); border-radius: 8px; background: var(--ql-bg); color: var(--ql-text); text-align: left; cursor: pointer; transition: border-color .14s, background-color .14s; }
+  .ql-ww-target span { color: var(--ql-text-secondary); font-size: 11px; }
+  .ql-ww-target:hover:not(:disabled), .ql-ww-button:hover:not(:disabled), .ql-ww-target[aria-pressed='true'] { border-color: var(--ql-primary); background: var(--ql-game-soft); }
+  .ql-ww-target:disabled, .ql-ww-button:disabled { cursor: not-allowed; opacity: .55; }
+  .ql-ww-primary { border-color: var(--ql-primary); color: var(--ql-primary); font-weight: 600; }
+}
+.ql-ww.is-night { background: color-mix(in srgb, var(--ql-primary) 5%, var(--ql-bg)); }
+.ql-ww.is-night .ql-ww-head { background: var(--ql-game-soft); }
+
+.ql-ww-side {
+  display: grid; gap: 8px; width: 100%;
+  .ql-ww-side-toggle { width: 100%; min-height: 44px; padding: 8px 12px; border: 1px solid var(--ql-border); border-radius: 8px; background: var(--ql-bg); color: var(--ql-text); text-align: left; cursor: pointer; }
+  &.collapsed .ql-ww-side-body { display: none; }
+  .ql-ww-side-body { display: grid; gap: 12px; }
+  .ql-ww-side-block { display: grid; gap: 8px; }
+  .ql-ww-side-block h3 { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px; }
+  .ql-ww-seat { display: flex; align-items: center; gap: 8px; min-width: 0; padding: 6px 8px; border: 1px solid var(--ql-border); border-radius: 8px; background: var(--ql-bg); }
+  .ql-ww-seat.current { border-color: var(--ql-primary); background: var(--ql-game-soft); }
+  .ql-ww-seat.out { opacity: .6; }
+  .ql-ww-seat-meta { flex: 1; min-width: 0; display: grid; }
+  .ql-ww-seat-meta strong { font-size: 12px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .ql-ww-seat-meta small { color: var(--ql-text-secondary); font-size: 11px; }
+  .ql-ww-votes { color: var(--ql-primary); font-size: 11px; white-space: nowrap; }
+  .ql-ww-order { display: flex; flex-wrap: wrap; gap: 4px; }
+  .ql-ww-order-item { padding: 2px 8px; border: 1px solid var(--ql-border); border-radius: 999px; color: var(--ql-text-secondary); font-size: 11px; }
+  .ql-ww-order-item.done { border-style: dashed; }
+  .ql-ww-order-item.current { border-color: var(--ql-primary); background: var(--ql-game-soft); color: var(--ql-primary); font-weight: 600; }
+  .ql-ww-muted { color: var(--ql-text-secondary); font-size: 11px; }
+}
+
+// 桌面端由父级两栏布局承载：侧栏不再折叠，发言气泡放宽到可读宽度。
+@container ql-game (min-width: 900px) {
+  .ql-ww .ql-ww-body { max-width: min(78%, 620px); }
+  .ql-ww-side .ql-ww-side-toggle { display: none; }
+  .ql-ww-side.collapsed .ql-ww-side-body { display: grid; }
+}
+.ql-ww.ww-reduced *, .ql-ww.ww-reduced *::before, .ql-ww.ww-reduced *::after,
+.ql-ww-side.ww-reduced *, .ql-ww-side.ww-reduced *::before, .ql-ww-side.ww-reduced *::after { animation: none !important; transition: none !important; scroll-behavior: auto !important; }
+@media (prefers-reduced-motion: reduce) {
+  .ql-ww *, .ql-ww-side * { animation: none !important; transition: none !important; scroll-behavior: auto !important; }
+}

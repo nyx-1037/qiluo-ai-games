@@ -5,6 +5,7 @@ import MonopolyCity from './MonopolyCity.vue'
 import MonopolyIcon from './MonopolyIcon.vue'
 import MonopolyDeed from './MonopolyDeed.vue'
 import MonopolyTrade from './MonopolyTrade.vue'
+import MonopolyDice from './MonopolyDice.vue'
 import { isProperty, money, monopolyPhases, mortgageFee, parseMoney, propertyProblem, tileIcon, tilePosition, tokenKinds } from './MonopolyRules'
 import './Monopoly.scss'
 
@@ -166,7 +167,7 @@ onBeforeUnmount(stopAnimation)
             </div>
           </div>
           <div v-if="mode === 'deeds'" class="mn-deed-list" aria-label="全部地契列表"><button v-for="tile in view.tiles.filter(isProperty)" :key="tile.id" type="button" :aria-pressed="selectedId === tile.id" :data-group="tile.group" @click="select(tile)"><span><strong>{{ tile.id }} · {{ tile.name }}</strong><small>{{ name(tile.owner) }} · {{ tile.mortgaged ? '抵押' : tile.level === 5 ? '酒店' : `${tile.level} 屋` }}</small></span><span>{{ money(tile.price) }}</span></button></div>
-          <div class="mn-dice-row" aria-label="服务端已确认骰子"><span v-if="!view.dice.length">尚未掷骰</span><span v-for="(value, index) in view.dice" :key="`${effectRevision}-${index}`" class="mn-die" :class="{ 'mn-dice-confirmed': diceAnimating }" :aria-label="`已确认骰子 ${value} 点`"><monopoly-icon kind="dice" :value="value" /></span><span v-if="view.dice.length">已确认 {{ view.dice.join(' + ') }}<small>连续双骰 {{ view.doubles }} 次</small></span><span class="mn-muted">32 屋 / 12 酒店有限库存</span></div>
+          <div class="mn-dice-row" aria-label="服务端已确认骰子"><span v-if="!view.dice.length">尚未掷骰</span><monopoly-dice v-if="view.dice.length" :values="view.dice" :rolling="diceAnimating" :reduced-motion="reducedMotion || readonly" /><span v-if="view.dice.length">已确认 {{ view.dice.join(' + ') }}<small>连续双骰 {{ view.doubles }} 次</small></span><span class="mn-muted">32 屋 / 12 酒店有限库存</span></div>
           <section class="mn-panel mn-assets" aria-label="个人和对手资产"><div class="mn-line"><h3>资产簿</h3><label>查看席位<select v-model.number="assetSeat" aria-label="资产归属"><option :value="-1">全部玩家</option><option v-for="player in view.players" :key="player.seat" :value="player.seat">{{ name(player.seat) }}</option></select></label></div><p v-if="!assets.length" class="mn-muted">尚未持有地契。现金与出狱卡见上方玩家卡片。</p><div class="mn-asset-chips"><button v-for="tile in assets" :key="tile.id" type="button" :data-group="tile.group" :aria-pressed="selectedId === tile.id" @click="select(tile)">{{ tile.name }}<small>{{ tile.mortgaged ? '抵押' : tile.level === 5 ? '酒店' : `${tile.level} 屋` }}</small></button></div></section>
         </div>
         <aside class="mn-decision-column">

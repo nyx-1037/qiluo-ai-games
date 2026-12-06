@@ -5,6 +5,8 @@ import { useUserStore } from '@/stores/user'
 import type { GameAgent, GameModel, GameQuota, GameReplay, GameType, ReasoningEffort } from '@/types/game'
 
 export const gameNames: Record<GameType | 'ADVENTURE', string> = { GOMOKU: '五子棋', DOUDIZHU: '斗地主', AEROPLANE: '飞行棋', MONOPOLY: '海湾大富翁', XIANGQI: '中国象棋', GO: '围棋', CHECKERS: '跳棋', WEREWOLF: 'AI 狼人杀', ADVENTURE: '文字冒险' }
+/** 记录列表与广场使用的单字标识；大富翁改用专属图标。 */
+export const gameGlyphs: Record<GameType | 'ADVENTURE', string> = { GOMOKU: '五', DOUDIZHU: '牌', AEROPLANE: '飞', MONOPOLY: '富', XIANGQI: '象', GO: '围', CHECKERS: '跳', WEREWOLF: '狼', ADVENTURE: '书' }
 export const matchPlayPath = (match: { gameType: string; id: string }) => match.gameType === 'ADVENTURE'
   ? `/game/adventure/play/${encodeURIComponent(match.id)}` : `/game/play/${encodeURIComponent(match.id)}`
 export const statusNames = { PLAYING: '进行中', FINISHED: '已结束', ABANDONED: '已放弃' }
