@@ -820,4 +820,35 @@ public final class WerewolfEngine implements GameEngine {
   private static int suspicion(ObjectNode state, int seat) {
     return secret(state).path("suspicion").path(seat).asInt();
   }
+
+  /** 阵营键：狼人属于 WOLVES，其余角色属于 VILLAGE；同阵营真人之间不转移积分。 */
+  @Override
+  public List<String> sides(ObjectNode state, int seats) {
+    List<String> result = new ArrayList<>(seats);
+    for (int seat = 0; seat < seats; seat++) {
+      result.add(WOLF.equals(role(state, seat)) ? WOLVES : VILLAGE);
+    }
+    return result;
+  }
+
+  /**
+   * 按阵营给结果：`winnerTeam` 存在时同阵营全员 WIN、另一阵营全员 LOSS。
+   * 直接读 `winner` 会只让获胜阵营里编号最小的席位记胜，把同阵营真人误判为负。
+   */
+  @Override
+  public Map<Integer, String> outcomes(ObjectNode state, int seats) {
+    String team = state.path("winnerTeam").asText("");
+    if (team.isBlank()) {
+      team = werewolf(state).path("winnerTeam").asText("");
+    }
+    if (team.isBlank()) {
+      return GameEngine.super.outcomes(state, seats);
+    }
+    Map<Integer, String> result = new LinkedHashMap<>();
+    for (int seat = 0; seat < seats; seat++) {
+      String own = WOLF.equals(role(state, seat)) ? WOLVES : VILLAGE;
+      result.put(seat, team.equals(own) ? "WIN" : "LOSS");
+    }
+    return result;
+  }
 }

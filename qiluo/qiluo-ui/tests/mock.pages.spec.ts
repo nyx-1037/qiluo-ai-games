@@ -6,20 +6,29 @@ import { DOMWrapper, flushPromises, mount, type VueWrapper } from '@vue/test-uti
 import { createMemoryHistory, createRouter, RouterView } from 'vue-router'
 import { NFormItem, NInputNumber, NSelect, NSwitch } from 'naive-ui'
 import HistoryPage from '../src/views/game/history/index.vue'
+import LobbyPage from '../src/views/game/lobby/index.vue'
+import LeaderboardPage from '../src/views/game/leaderboard/index.vue'
+import RoomPage from '../src/views/game/room/index.vue'
 import MonitorPage from '../src/views/monitor/gameAi/index.vue'
 import PlayPage from '../src/views/game/play/index.vue'
 import ModelPage from '../src/views/system/gameModel/index.vue'
 import { useUserStore } from '../src/stores/user'
-import { seedModels } from '../src/mocks/fixtures'
+import { catalog, seedModels } from '../src/mocks/fixtures'
 import { gameQuotaBounds, type GameCall, type GameMatch, type GameQuota, type GameReplay } from '../src/types/game'
+import type { HistoryPage as HistoryPageData, HistoryRow, HistoryStats, Leaderboard, LobbyMe, RoomMember, RoomView } from '../src/types/lobby'
 
 const api = vi.hoisted(() => ({
   listMatches: vi.fn(), getReplay: vi.fn(), abandonMatch: vi.fn(), getMatch: vi.fn(),
   getMatchUpdates: vi.fn(), requestAiTurn: vi.fn(), submitAction: vi.fn(), changeMatchSettings: vi.fn(),
   listGameModels: vi.fn(), listAgents: vi.fn(), listGameCalls: vi.fn(), getGameQuota: vi.fn(), saveGameQuota: vi.fn(),
   listModels: vi.fn(), saveModel: vi.fn(), testModel: vi.fn(), deleteModel: vi.fn(),
+  listCatalog: vi.fn(), getCatalog: vi.fn(), getHistory: vi.fn(), getHistoryStats: vi.fn(), listRooms: vi.fn(), getLobbyMe: vi.fn(),
+  getLeaderboard: vi.fn(), getRoom: vi.fn(), readyRoom: vi.fn(), setRoomAiFill: vi.fn(), leaveRoom: vi.fn(),
+  startRoom: vi.fn(), cancelRoomStart: vi.fn(), createRoom: vi.fn(), joinRoom: vi.fn(), enqueueMatch: vi.fn(),
+  pollMatchmaking: vi.fn(), cancelMatchmaking: vi.fn(),
 }))
 vi.mock('@/api/game', async (original) => ({ ...await original<object>(), ...api }))
+vi.mock('@/api/lobby', async (original) => ({ ...await original<object>(), ...api }))
 vi.mock('@/api/gameModel', async (original) => ({ ...await original<object>(), ...api }))
 vi.mock('@/stores/user', () => {
   const state = reactive({ token: '' })
@@ -46,6 +55,32 @@ const call = (id: number, extra: Partial<GameCall> = {}): GameCall => ({
   status: 'SUCCESS', inputTokens: 100, outputTokens: 50, latencyMs: 200, message: '',
   createdAt: '2026-10-28T12:00:00', actualRequest: true, actualModelKnown: true, estimated: false,
   requestId: `request-${id}`, jobId: `job-${id}`, configVersion: id, ...extra,
+})
+const historyRow = (extra: Partial<HistoryRow> = {}): HistoryRow => ({
+  id: 'page-match', gameType: 'GOMOKU', gameName: '五子棋', variant: '', variantLabel: '', arena: 'SOLO', source: null,
+  status: 'ABANDONED', outcome: 'UNFINISHED', endReason: 'ABANDONED', mySeat: 0, seatCount: 2, opponents: [], opponentCount: 0,
+  moveCount: 0, durationMs: 60000, rated: false, ratingDelta: null, ratingAfter: null, unratedReason: 'SINGLE_HUMAN',
+  replayable: true, title: null, chapter: null, createdAt: '2026-10-28T12:00:00', updatedAt: '2026-10-28T12:00:00', ...extra,
+})
+const historyPage = (rows: HistoryRow[]): HistoryPageData => ({ total: rows.length, page: 1, pageSize: 20, rows })
+const statsBucket = (played = 0) => ({ played, wins: 0, losses: 0, draws: 0, unfinished: 0, winRate: played ? 0 : null })
+const historyStats = (): HistoryStats => ({ total: statsBucket(), solo: statsBucket(), multi: statsBucket(), games: [] })
+const roomMember = (seat: number, name: string, extra: Partial<RoomMember> = {}): RoomMember => ({
+  seat, name, avatar: null, host: false, me: false, ready: true, online: true, offlineSince: null, ...extra,
+})
+const roomView = (extra: Partial<RoomView> = {}): RoomView => ({
+  id: 'room-1', code: '012345', gameType: 'GOMOKU', gameName: '五子棋', variant: '', variantLabel: '', players: 2,
+  visibility: 'PUBLIC', status: 'WAITING', aiFill: false, amHost: true, amMember: true, mySeat: 1, myReady: true,
+  canStart: false, startBlockedCode: 'NOT_ENOUGH_PLAYERS', startBlockedNames: [], autoStartAt: null, autoStartSeconds: null,
+  matchId: null, members: [roomMember(1, '模拟玩家（simulated）', { host: true, me: true }), null], seatsFilled: 1,
+  seatsEmpty: 1, createdAt: '2026-12-13T09:00:00', updatedAt: '2026-12-13T09:00:00', ...extra,
+})
+const emptyLobbyMe = (): LobbyMe => ({ room: null, queue: null, liveMatch: null, lastRoom: null })
+const leaderboard = (): Leaderboard => ({
+  gameType: 'GOMOKU', board: 'RATED', total: 6, page: 1, pageSize: 20, minRatedGames: 5,
+  rows: [{ rank: 1, name: '棋友青岚', avatar: null, me: false, rating: 1382, played: 24, wins: 18, losses: 4, draws: 2, winRate: 0.7917, aiWins: null }],
+  me: { rank: null, name: '模拟玩家（simulated）', avatar: null, me: true, rating: 1236, played: 3, wins: 2, losses: 1, draws: 0,
+    winRate: 0.6667, aiWins: null, ratedGames: 3, minRatedGames: 5, remaining: 2, provisional: true },
 })
 function replay(): GameReplay {
   const completed = match({ status: 'ABANDONED', version: 120, result: '玩家已放弃' })
@@ -82,6 +117,9 @@ async function click(label: string, scope: ParentNode = document.body) {
 async function screen(path: string) {
   const router = createRouter({ history: createMemoryHistory(), routes: [
     { path: '/game/history', component: HistoryPage },
+    { path: '/game/lobby', component: LobbyPage },
+    { path: '/game/leaderboard', component: LeaderboardPage },
+    { path: '/game/room/:id', component: RoomPage },
     { path: '/monitor/gameAi', component: MonitorPage },
     { path: '/game/play/:id', component: PlayPage },
     { path: '/system/gameModel', component: ModelPage },
@@ -112,6 +150,14 @@ beforeEach(() => {
   api.saveGameQuota.mockImplementation(async (value: GameQuota) => response(value))
   api.listModels.mockResolvedValue(response(seedModels().map((model) => ({ ...model, configured: true }))))
   api.saveModel.mockResolvedValue(response(seedModels()[0]))
+  api.listCatalog.mockResolvedValue(response(catalog))
+  api.getCatalog.mockImplementation(async (type: string) => response(catalog.find((game) => game.type === type) ?? catalog[0]))
+  api.getHistory.mockResolvedValue(response(historyPage([historyRow()])))
+  api.getHistoryStats.mockResolvedValue(response(historyStats()))
+  api.listRooms.mockResolvedValue(response({ total: 0, page: 1, pageSize: 20, rows: [] }))
+  api.getLobbyMe.mockResolvedValue(response(emptyLobbyMe()))
+  api.getRoom.mockResolvedValue(response(roomView()))
+  api.getLeaderboard.mockResolvedValue(response(leaderboard()))
 })
 afterEach(() => {
   wrappers.splice(0).forEach((wrapper) => wrapper.unmount())
@@ -200,13 +246,15 @@ describe('监控实际页面', () => {
 })
 
 describe('混合游戏记录', () => {
-  const story = (status = 'PLAYING') => ({ id: 'adventure-history', gameType: 'ADVENTURE', title: '雾港来信', ruleVersion: 'adventure-qiluo-v1', status, version: 2,
-    chapter: 1, chapterCount: 3, createdAt: '2026-10-30T12:00:00', updatedAt: '2026-10-30T12:00:00' })
+  const story = (status: 'PLAYING' | 'FINISHED' = 'PLAYING') => historyRow({
+    id: 'adventure-history', gameType: 'ADVENTURE', gameName: '文字冒险', arena: 'SOLO', status, outcome: null, endReason: null,
+    mySeat: null, seatCount: null, moveCount: null, replayable: status !== 'PLAYING', title: '雾港来信', chapter: 1,
+  })
   it('冒险不读取棋类moves或seats，续玩分流到独立页面', async () => {
-    api.listMatches.mockResolvedValue(response([match(), story()]))
+    api.getHistory.mockResolvedValue(response(historyPage([historyRow({ status: 'PLAYING', outcome: null, endReason: null, replayable: false }), story()])))
     const { wrapper, router } = await screen('/game/history')
     expect(wrapper.text()).toContain('雾港来信')
-    expect(wrapper.text()).toContain('第 1 / 3 章')
+    expect(wrapper.text()).toContain('第 1 章')
     const link = wrapper.findAll('a').find(item => item.text() === '继续故事 →')!
     await link.trigger('click')
     await flushPromises()
@@ -215,7 +263,7 @@ describe('混合游戏记录', () => {
     expect(api.requestAiTurn).not.toHaveBeenCalled()
   })
   it('冒险回顾查询等待列表识别后导航，不调用棋盘回放接口', async () => {
-    api.listMatches.mockResolvedValue(response([story('FINISHED')]))
+    api.getHistory.mockResolvedValue(response(historyPage([story('FINISHED')])))
     const { router } = await screen('/game/history?replay=adventure-history')
     expect(router.currentRoute.value.path).toBe('/game/adventure/play/adventure-history')
     expect(api.getReplay).not.toHaveBeenCalled()
@@ -230,7 +278,7 @@ describe('完整回放实际页面', () => {
     const steps = timeline.findAll('.ql-timeline-step')
     expect(steps).toHaveLength(121)
     await steps[60]!.trigger('click')
-    expect(pageDom().get('.ql-replay-current').text()).toContain('事件 60 · 配置变更')
+    expect(pageDom().get('.ql-replay-current').text()).toContain('事件 60')
     expect(pageDom().get('.ql-replay-current').text()).toContain('配置 v1')
     await steps[101]!.trigger('click')
     const panel = pageDom().get('.ql-decision-panel')
@@ -240,7 +288,7 @@ describe('完整回放实际页面', () => {
     expect(panel.findAll('progress').map((value) => value.attributes('value'))).toEqual(['0.7', '0.3'])
     expect(pageDom().get('[data-cell="6-6"]').find('.ql-last-move').exists()).toBe(true)
     await steps[120]!.trigger('click')
-    expect(pageDom().get('.ql-replay-current').text()).toContain('放弃对局')
+    expect(pageDom().get('.ql-replay-current').text()).toContain('服务端已保存快照')
     expect(pageDom().get('.ql-replay-controls').text()).toContain('事件 121 / 121')
     expect(api.requestAiTurn).not.toHaveBeenCalled()
   })
@@ -250,12 +298,12 @@ describe('完整回放实际页面', () => {
     await screen('/game/history?replay=page-match')
     await click('自动播放')
     await vi.advanceTimersByTimeAsync(1200)
-    expect(pageDom().get('.ql-replay-current').text()).toContain('事件 1 ·')
+    expect(pageDom().get('.ql-replay-current').text()).toContain('事件 1')
     visibility(true)
     await vi.advanceTimersByTimeAsync(12000)
     visibility(false)
     await flushPromises()
-    expect(pageDom().get('.ql-replay-current').text()).toContain('事件 1 ·')
+    expect(pageDom().get('.ql-replay-current').text()).toContain('事件 1')
     expect(pageDom().get('.ql-replay-controls').text()).toContain('自动播放')
     expect(api.getReplay).toHaveBeenCalledTimes(1)
   })
@@ -354,6 +402,35 @@ describe('对局设置与全屏实际页面', () => {
     expect(api.listGameModels).not.toHaveBeenCalled()
     expect(wrapper.text()).toContain('请先完成本次飞机移动')
     expect(wrapper.findAll('.ql-plane-option').filter((button) => button.attributes('disabled') == null)).toHaveLength(4)
+  })
+})
+
+describe('联机大厅、排行榜与房间实际页面', () => {
+  it('大厅从目录元数据生成频道，未开放游戏给出原因并保留创建入口', async () => {
+    const { wrapper } = await screen('/game/lobby')
+    const text = wrapper.text()
+    expect(text).toContain('联机大厅')
+    expect(text).toContain('创建房间')
+    expect(text).toContain('联机修复中')
+    expect(wrapper.findAll('button.ql-channel').some((button) => button.attributes('disabled') !== undefined)).toBe(true)
+  })
+
+  it('排行榜显示定级中进度与公开榜首行', async () => {
+    const { wrapper } = await screen('/game/leaderboard')
+    const text = wrapper.text()
+    expect(text).toContain('排行榜')
+    expect(text).toContain('定级中 · 已完成 3/5 场 · 当前积分 1236')
+    expect(text).toContain('棋友青岚')
+    expect(api.getLeaderboard).toHaveBeenCalledWith(expect.objectContaining({ gameType: 'GOMOKU', board: 'RATED', page: 1, pageSize: 20 }))
+  })
+
+  it('房间页展示 3+3 房间号、席位与邀请入口', async () => {
+    const { wrapper } = await screen('/game/room/room-1')
+    const text = wrapper.text()
+    expect(text).toContain('五子棋')
+    expect(text).toContain('012 345')
+    expect(text).toContain('复制邀请')
+    expect(text).toContain('等待玩家')
   })
 })
 

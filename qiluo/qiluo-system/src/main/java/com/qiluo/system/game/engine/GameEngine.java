@@ -1,7 +1,10 @@
 package com.qiluo.system.game.engine;
 
 import com.fasterxml.jackson.databind.node.ObjectNode;
+import java.util.ArrayList;
+import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Map;
 
 /**
  * 无数据库、网络及共享可变状态的游戏规则接口。
@@ -50,6 +53,34 @@ public interface GameEngine {
 
   default ObjectNode modelView(ObjectNode state, int seat) {
     return view(state, seat);
+  }
+
+  /**
+   * 逐席位统计结果（WIN/LOSS/DRAW），供多人结算与统计使用。
+   *
+   * <p>默认语义只读 `state.winner`：获胜席位 WIN、其余 LOSS，`winner &lt; 0` 全员 DRAW。
+   * 阵营共胜与“全员破产”等特例在对应引擎内覆盖，结算层因此不需要任何 gameType 分支。
+   * `seats` 由调用方按 `payload.seats.size()` 给出。
+   */
+  default Map<Integer, String> outcomes(ObjectNode state, int seats) {
+    int winner = state.path("winner").asInt(-1);
+    Map<Integer, String> result = new LinkedHashMap<>();
+    for (int seat = 0; seat < seats; seat++) {
+      result.put(seat, winner < 0 ? "DRAW" : seat == winner ? "WIN" : "LOSS");
+    }
+    return result;
+  }
+
+  /**
+   * 阵营键：同阵营的真人之间不转移积分。默认每人一阵营；
+   * 斗地主（LANDLORD/FARMER）与狼人杀（WOLVES/VILLAGE）覆盖本方法。
+   */
+  default List<String> sides(ObjectNode state, int seats) {
+    List<String> result = new ArrayList<>(seats);
+    for (int seat = 0; seat < seats; seat++) {
+      result.add("S" + seat);
+    }
+    return result;
   }
 
   default boolean canConfigure(ObjectNode state) {

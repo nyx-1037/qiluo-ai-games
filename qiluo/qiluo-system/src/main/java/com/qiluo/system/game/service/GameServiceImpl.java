@@ -9,20 +9,34 @@ import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.node.ArrayNode;
 import com.fasterxml.jackson.databind.node.ObjectNode;
 import com.qiluo.common.game.GameContracts.Agent;
+import com.qiluo.common.game.GameContracts.Autopilot;
 import com.qiluo.common.game.GameException;
 import com.qiluo.common.game.GameContracts.Command;
 import com.qiluo.common.game.GameContracts.CreateMatch;
 import com.qiluo.common.game.GameContracts.Settings;
 import com.qiluo.common.game.api.GameService;
+import com.qiluo.system.game.domain.GameRows.Job;
 import com.qiluo.system.game.domain.GameRows.Match;
 import com.qiluo.system.game.domain.GameRows.Payload;
 import com.qiluo.system.game.domain.GameRuleVersions;
 import com.qiluo.system.game.engine.GameEngines;
+import com.qiluo.system.game.lobby.MatchBanCheck;
+import com.qiluo.system.game.lobby.MatchExpiryService;
+import com.qiluo.system.game.lobby.MatchPlayers;
+import com.qiluo.system.game.lobby.MatchSettlement;
+import com.qiluo.system.game.lobby.MatchSessionService;
+import com.qiluo.system.game.lobby.MatchRules;
+import com.qiluo.system.game.lobby.MultiplayerGames;
 import com.qiluo.system.game.mapper.GameMapper;
+import com.qiluo.system.game.mapper.MatchPlayerMapper;
 import java.security.SecureRandom;
 import java.time.Clock;
+import java.time.LocalDate;
 import java.time.LocalDateTime;
+import java.util.ArrayList;
+import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Map;
 import java.util.Set;
 import java.util.UUID;
 import java.util.stream.Collectors;
@@ -37,16 +51,37 @@ public class GameServiceImpl implements GameService {
   private final MatchStore store;
   private final GameModelServiceImpl models;
   private final AiJobService jobs;
+  private final AiBillingService billing;
+  private final MatchSettlement settlement;
+  private final MatchExpiryService expiry;
+  private final MatchSessionService sessions;
+  private final MatchRules rules;
+  private final MatchPlayerMapper players;
+  private final MatchBanCheck bans;
   private final TransactionTemplate tx;
   private final Clock clock;
   private final SecureRandom random = new SecureRandom();
+  /** 用户没有任何个人智能体时的托管兜底人设；不写入个人智能体列表。 */
+  private static final ObjectNode BUILTIN_HOST = object().put("name", "七洛托管").put("avatar", "orbit")
+      .put("personality", "稳健")
+      .put("description", "代替玩家操作其席位，只使用该席位可见的信息与合法候选。")
+      .put("difficulty", 3).putNull("textModelId").putNull("decisionModelId");
 
   public GameServiceImpl(GameMapper mapper, MatchStore store, GameModelServiceImpl models,
-      AiJobService jobs, TransactionTemplate tx, Clock clock) {
+      AiJobService jobs, AiBillingService billing, MatchSettlement settlement,
+      MatchExpiryService expiry, MatchSessionService sessions, MatchRules rules,
+      MatchPlayerMapper players, MatchBanCheck bans, TransactionTemplate tx, Clock clock) {
     this.mapper = mapper;
     this.store = store;
     this.models = models;
     this.jobs = jobs;
+    this.billing = billing;
+    this.settlement = settlement;
+    this.expiry = expiry;
+    this.sessions = sessions;
+    this.rules = rules;
+    this.players = players;
+    this.bans = bans;
     this.tx = tx;
     this.clock = clock;
   }
@@ -68,6 +103,7 @@ public class GameServiceImpl implements GameService {
       entry.putArray("rules").add("独立叙事，无对手席位；资源、线索及结局由规则决定")
           .add("内置剧情无需模型；自定义世界和自由意图需要可用文本模型")
           .add("生成内容必须独立审核，调用与审核共享额度；失败关闭自由生成");
+      entry.set("multiplayer", MultiplayerGames.catalogNode(type));
       return entry;
     }
     GameEngines.get(type);
@@ -166,6 +202,8 @@ public class GameServiceImpl implements GameService {
       }
       default -> throw new IllegalArgumentException("不支持的游戏类型");
     }
+    // 联机能力随目录下发：房间/匹配/排行/结算都读同一份静态元数据。
+    entry.set("multiplayer", MultiplayerGames.catalogNode(type));
     return entry;
   }
 
@@ -256,7 +294,8 @@ public class GameServiceImpl implements GameService {
           case AI -> 1;
           case RANDOM -> random.nextInt(players);
         };
-        ObjectNode payload = object().put("humanSeat", human).put("mode", input.mode().name())
+        ObjectNode payload = object().put("arena", "SOLO").put("variant", variant)
+            .put("humanSeat", human).put("mode", input.mode().name())
             .put("reasoningEffort", input.reasoningEffort() == null ? "" : input.reasoningEffort())
             .put("thinkingEnabled", input.thinkingEnabled()).put("configVersion", 0)
             .put("moveCount", 0);
@@ -304,41 +343,247 @@ public class GameServiceImpl implements GameService {
 
   @Override
   public List<ObjectNode> matches(long owner) {
-    return mapper.matches(owner).stream().map(row -> store.view(row, null)).toList();
+    List<ObjectNode> views = new ArrayList<>();
+    for (Match row : mapper.matches(owner)) {
+      Match current = row;
+      // 惰性过期只处理带 arena 的进行中对局；旧存档行为不变。
+      if ("PLAYING".equals(row.status) && expiry.isExpired(row)) {
+        try {
+          expiry.settle(row.id);
+          Match fresh = mapper.match(owner, row.id);
+          if (fresh != null) {
+            current = fresh;
+          }
+        } catch (GameException ignored) {
+          // 并发收尾已由另一路径完成；照常返回当前快照。
+        }
+      }
+      views.add(store.view(current, store.seatOf(current, owner), null));
+    }
+    return views;
   }
 
   @Override
   public ObjectNode match(long owner, String id) {
-    Match row = store.owned(owner, id, false);
-    return store.view(row, mapper.latestJob(id));
+    return tx.execute(status -> {
+      Match row = store.lockedFor(owner, id);
+      int seat = store.seatOf(row, owner);
+      adjudicate(row, owner);
+      expiry.settleIfExpired(row);
+      // 多人局不创建 AI 任务，job 恒为 null。
+      boolean multi = MatchPlayers.multi(read(row.payload));
+      Job job = multi ? null : mapper.latestJob(id);
+      return store.view(row, seat, job);
+    });
   }
 
   @Override
   public ObjectNode act(long owner, String id, Command input) {
     return tx.execute(status -> {
-      Match row = store.owned(owner, id, true);
+      Match row = store.lockedFor(owner, id);
       boardOnly(row);
+      int seat = store.seatOf(row, owner);
+      if (MatchPlayers.multi(read(row.payload))) {
+        adjudicate(row, owner);
+        require("PLAYING".equals(row.status), 409, "对局已经结束");
+        if (mapper.command(id, input.commandId()) != null) {
+          return store.view(row, store.seatOf(row, owner), null);
+        }
+        store.active(row, input.expectedVersion());
+        require(!MatchPlayers.systemSeats(read(row.payload)).contains(seat), 409, "当前席位由系统代管");
+        require(store.state(row).path("turn").asInt() == seat, 409, "当前不是玩家回合");
+        settlement.apply(row, seat, input.action().value(), "HUMAN", input.commandId(), null);
+        return store.view(row, store.seatOf(row, owner), null);
+      }
       if (mapper.command(id, input.commandId()) != null) {
         return store.view(row, null);
       }
       store.active(row, input.expectedVersion());
       require(store.humanTurn(row), 409, "当前不是玩家回合");
       require(!MatchStore.isActive(mapper.latestJob(id)), 409, "AI 任务仍在执行");
-      store.apply(row, read(row.payload).path("humanSeat").asInt(), input.action().value(),
-          input.commandId(), "HUMAN", null);
+      settlement.apply(row, read(row.payload).path("humanSeat").asInt(), input.action().value(),
+          "HUMAN", input.commandId(), null);
       return store.view(row, null);
     });
   }
 
   @Override
   public ObjectNode requestAi(long owner, String id, long version) {
-    boardOnly(store.owned(owner, id, false));
-    return jobs.request(owner, id, version);
+    Match probe = store.readableFor(owner, id);
+    boardOnly(probe);
+    if (!MatchPlayers.multi(read(probe.payload))) {
+      return jobs.request(owner, id, version);
+    }
+    return tx.execute(status -> aiTurn(owner, id, version));
+  }
+
+  /**
+   * 多人局 `ai-turns`：由任一参与者请求，在行锁内把“本回合应自动执行”的席位用本地策略走一步。
+   * 不创建 AI 任务、不调模型、不占额度；每回合只落地一次，服务端不在后台推进任何回合。
+   *
+   * <p>回合超时与三振只对“真人且在线、且未进入永久代管”的席位生效；AI 补位、系统代管与
+   * ≥3 人局中离线超阈值的席位都不累计 strikes（离线即系统代管，不等回合时限）。
+   */
+  private ObjectNode aiTurn(long owner, String id, long version) {
+    Match row = store.lockedFor(owner, id);
+    adjudicate(row, owner);
+    require("PLAYING".equals(row.status), 409, "对局已经结束");
+    store.active(row, version);
+    ObjectNode payload = read(row.payload);
+    int turn = store.state(row).path("turn").asInt();
+    boolean human = MatchPlayers.humanSeat(payload, turn);
+    List<MatchPlayers.Human> humans = MatchPlayers.humans(payload);
+    boolean permanent = MatchPlayers.systemSeats(payload).contains(turn);
+    // “在场过期”与“离线即代管”分开：前者是所有真人席位的三振豁免，后者只在 ≥3 人局生效。
+    boolean stale = human && !permanent && offlineNow(row, payload, turn);
+    boolean offline = stale && humans.size() >= 3;
+    int turnSeconds = rules.turnSeconds(row.gameType);
+    boolean timeout = human && !permanent && !stale && turnSeconds > 0
+        && row.updateTime.plusSeconds(turnSeconds).isBefore(LocalDateTime.now(clock));
+    boolean automated = !human || permanent || offline || timeout;
+    require(automated, 409, human ? "等待对手行动" : "当前不是系统回合");
+    ObjectNode action = GameEngines.get(row.gameType).chooseLocal(store.state(row), turn,
+        MatchPlayers.personality(payload, turn), MatchPlayers.LOCAL_DIFFICULTY);
+    String source = !human ? "LOCAL" : timeout ? "TIMEOUT" : "SYSTEM";
+    if (timeout) {
+      int strikes = MatchPlayers.addTimeout(payload, turn);
+      row.payload = payload.toString();
+      if (strikes >= MatchPlayers.TIMEOUT_LIMIT) {
+        if (humans.size() == 1) {
+          // 1 人练习房没有对手：累计超时按单人规则结束为“超时未完成”，不构造 -1 席位结果。
+          settlement.end(row, "ABANDONED", "IDLE_TIMEOUT",
+              Map.of(turn, "UNFINISHED"), Map.of(turn, "IDLE_TIMEOUT"), Set.of());
+          return store.view(row, store.seatOf(row, owner), null);
+        }
+        if (humans.size() == 2 && !hasHumanOpponent(row, payload, humans)) {
+          // 同阵营二人局（斗地主双农民 vs AI 地主）没有真人对手：记未完成，不判负。
+          Map<Integer, String> outcomes = new LinkedHashMap<>();
+          Map<Integer, String> reasons = new LinkedHashMap<>();
+          for (MatchPlayers.Human item : humans) {
+            outcomes.put(item.seat(), "UNFINISHED");
+            reasons.put(item.seat(), item.seat() == turn ? "TIMEOUT_LEFT" : "OPPONENT_LEFT");
+          }
+          settlement.end(row, "FINISHED", "NO_HUMAN_OPPONENT", outcomes, reasons, Set.of(turn));
+          return store.view(row, store.seatOf(row, owner), null);
+        }
+        if (humans.size() <= 2) {
+          // 2 人局第 3 次超时视同离开：立即判负结束，不再落地本回合。
+          long rival = otherUserId(humans, turn);
+          int rivalSeat = seatOfUser(humans, rival);
+          Map<Integer, String> outcomes = new LinkedHashMap<>();
+          outcomes.put(turn, "LOSS");
+          outcomes.put(rivalSeat, "WIN");
+          Map<Integer, String> reasons = new LinkedHashMap<>();
+          reasons.put(turn, "TIMEOUT_LEFT");
+          reasons.put(rivalSeat, "OPPONENT_LEFT");
+          settlement.end(row, "FINISHED", "TIMEOUT_LEFT", outcomes, reasons, Set.of(turn));
+          return store.view(row, store.seatOf(row, owner), null);
+        }
+        // ≥3 人局：转永久系统代管到终局，即使玩家在线也不再恢复手动。
+        MatchPlayers.addSystemSeat(payload, turn);
+        row.payload = payload.toString();
+      }
+    }
+    settlement.apply(row, turn, action, source, "turn:" + row.version + ":" + turn, null);
+    return store.view(row, store.seatOf(row, owner), null);
+  }
+
+  /** 当前席位是否为“真人且在场已过期”；缓存丢失或从未记录一律按在线处理。 */
+  private boolean offlineNow(Match row, ObjectNode payload, int seat) {
+    for (MatchPlayers.Human human : MatchPlayers.humans(payload)) {
+      if (human.seat() != seat) {
+        continue;
+      }
+      MatchSessionService.Presence seen = sessions.presence(row.id).get(human.userId());
+      return seen != null && clock.millis() - seen.seenAt() > rules.offlineSeconds() * 1000L;
+    }
+    return false;
+  }
+
+  /** 这批真人之间是否存在跨阵营对；同阵营二人局返回 false（无真人对手）。 */
+  private boolean hasHumanOpponent(Match row, ObjectNode payload, List<MatchPlayers.Human> humans) {
+    List<String> sides = GameEngines.get(row.gameType)
+        .sides(store.state(row), payload.path("seats").size());
+    for (int i = 0; i < humans.size(); i++) {
+      for (int j = i + 1; j < humans.size(); j++) {
+        String left = sides.get(humans.get(i).seat());
+        String right = sides.get(humans.get(j).seat());
+        if (left != null && !left.equals(right)) {
+          return true;
+        }
+      }
+    }
+    return false;
+  }
+
+  /** 托管开关版本中性：不递增 version、不写回放事件，因此不作废在途的对手任务。 */
+  @Override
+  public ObjectNode autopilot(long owner, String id, Autopilot input) {
+    Match probe = store.readableFor(owner, id);
+    boardOnly(probe);
+    require(!"MULTI".equals(MatchStore.arena(probe)), 409, "多人对局不支持 AI 托管");
+    return tx.execute(status -> {
+      // 关闭托管会取消在途托管任务并退还预留，必须沿用 owner → 账本 → 对局 → 任务的锁序。
+      billing.lockOwner(owner);
+      Job latest = mapper.latestJob(id);
+      boolean running = MatchStore.isActive(latest) && MatchStore.hosted(latest);
+      if (!input.enabled() && running && read(latest.payload).path("remainingCalls").asLong() > 0) {
+        billing.lock(owner, LocalDate.parse(read(latest.payload).path("usageDate").asText()));
+      }
+      Match row = store.owned(owner, id, true);
+      boardOnly(row);
+      store.active(row, input.expectedVersion());
+      ObjectNode payload = read(row.payload);
+      JsonNode current = payload.path("autopilot");
+      JsonNode previous = current.path("agent");
+      boolean enabled = current.path("enabled").asBoolean();
+      if (input.enabled()) {
+        // 每回合每席位只有一条任务：被接管取消的托管回合必须由玩家手动完成。
+        require(enabled || !cancelledHere(latest, row.version), 409,
+            "本回合托管任务已取消，请手动完成本回合后再开启托管");
+        JsonNode agent = hostAgent(owner, input.agentId(), previous);
+        boolean unchanged = enabled
+            && agent.path("id").asLong(-1) == previous.path("id").asLong(-1);
+        if (!unchanged) {
+          require(!running, 409, "请等待当前托管操作完成后再更换代打智能体");
+          payload.set("autopilot", object().put("enabled", true).set("agent", agent.deepCopy()));
+          payload.put("configVersion", payload.path("configVersion").asLong() + 1);
+          store.touch(row, payload);
+        }
+      } else if (enabled) {
+        if (running) {
+          jobs.cancelLocked(mapper.lockJob(latest.id), "已关闭 AI 托管，当前托管任务取消");
+        }
+        ((ObjectNode) current).put("enabled", false);
+        store.touch(row, payload);
+      }
+      return store.view(row, mapper.latestJob(id));
+    });
+  }
+
+  /** 代打智能体在开启时快照进对局，之后的编辑或删除不影响进行中的对局。 */
+  private JsonNode hostAgent(long owner, Long id, JsonNode previous) {
+    if (id == null && previous.isObject()) {
+      return previous;
+    }
+    List<Payload> owned = mapper.agents(owner);
+    Payload agent = id == null ? owned.isEmpty() ? null : owned.get(0)
+        : owned.stream().filter(item -> id.equals(item.id)).findFirst()
+            .orElseThrow(() -> new GameException(404, "智能体不存在或无权访问"));
+    return agent == null ? BUILTIN_HOST.deepCopy() : read(agent.payload).put("id", agent.id);
+  }
+
+  /** 被接管取消的托管任务仍占用本回合的任务槽（uk_job_turn），同一回合不能再次托管。 */
+  private static boolean cancelledHere(Job latest, long version) {
+    return latest != null && latest.version == version
+        && "CANCELLED".equals(latest.phase) && MatchStore.hosted(latest);
   }
 
   @Override
   public ObjectNode settings(long owner, String id, Settings input) {
-    boardOnly(store.owned(owner, id, false));
+    Match probe = store.readableFor(owner, id);
+    boardOnly(probe);
+    require(!"MULTI".equals(MatchStore.arena(probe)), 409, "多人对局不支持回合设置");
     if (input.agents() != null) {
       validateSeats(owner, input.agents(), store.owned(owner, id, false).gameType);
     }
@@ -369,12 +614,49 @@ public class GameServiceImpl implements GameService {
   @Override
   public ObjectNode abandon(long owner, String id) {
     return tx.execute(status -> {
-      Match row = store.owned(owner, id, true);
+      Match row = store.lockedFor(owner, id);
       boardOnly(row);
+      int seat = store.seatOf(row, owner);
+      if (MatchPlayers.multi(read(row.payload))) {
+        if ("PLAYING".equals(row.status)) {
+          ObjectNode payload = read(row.payload);
+          List<MatchPlayers.Human> humans = MatchPlayers.humans(payload);
+          if (humans.size() < 2) {
+            // 1 人 + AI 补位 = 单人练习：退出按单人规则记“已放弃 · 未完成”，不构造 -1 席位结果。
+            settlement.end(row, "ABANDONED", "ABANDONED",
+                Map.of(seat, "UNFINISHED"), Map.of(seat, "ABANDONED"), Set.of());
+          } else if (humans.size() == 2 && !hasHumanOpponent(row, payload, humans)) {
+            // 同阵营二人局（斗地主双农民）没有真人对手：记未完成，不判负。
+            Map<Integer, String> outcomes = new LinkedHashMap<>();
+            Map<Integer, String> reasons = new LinkedHashMap<>();
+            for (MatchPlayers.Human item : humans) {
+              outcomes.put(item.seat(), "UNFINISHED");
+              reasons.put(item.seat(), item.seat() == seat ? "SELF_LEFT" : "OPPONENT_LEFT");
+            }
+            settlement.end(row, "FINISHED", "NO_HUMAN_OPPONENT", outcomes, reasons, Set.of(seat));
+          } else if (humans.size() <= 2) {
+            // 2 名真人：退出即判负结束（离开方负、留守方胜）。
+            long rival = otherUserId(humans, seat);
+            int rivalSeat = seatOfUser(humans, rival);
+            Map<Integer, String> outcomes = new LinkedHashMap<>();
+            outcomes.put(seat, "LOSS");
+            outcomes.put(rivalSeat, "WIN");
+            Map<Integer, String> reasons = new LinkedHashMap<>();
+            reasons.put(seat, "SELF_LEFT");
+            reasons.put(rivalSeat, "OPPONENT_LEFT");
+            settlement.end(row, "FINISHED", "SELF_LEFT", outcomes, reasons, Set.of(seat));
+          } else {
+            // ≥3 名真人：席位转永久系统代管，对局继续；离场标记立即落到参与者行。
+            MatchPlayers.addSystemSeat(payload, seat);
+            players.markLeftEarly(row.id, owner);
+            store.touch(row, payload);
+          }
+        }
+        return store.view(row, store.seatOf(row, owner), null);
+      }
       if ("PLAYING".equals(row.status)) {
-        row.status = "ABANDONED";
-        ObjectNode payload = read(row.payload).put("result", "玩家已放弃");
-        store.save(row, payload, "@abandon", null);
+        settlement.end(row, "ABANDONED", "ABANDONED",
+            Map.of(seat, "UNFINISHED"), Map.of(seat, "ABANDONED"), Set.of());
       }
       return store.view(row, null);
     });
@@ -382,9 +664,109 @@ public class GameServiceImpl implements GameService {
 
   @Override
   public ObjectNode replay(long owner, String id) {
-    Match row = store.owned(owner, id, false);
+    Match row = store.readableFor(owner, id);
     boardOnly(row);
-    return store.replay(row);
+    return store.replay(row, store.seatOf(row, owner));
+  }
+
+  /**
+   * 掉线裁决（仅多人）：先刷新请求者自己的在场，再看别人。2 人局对方离线超阈值即判负结束；
+   * 双方都超时则作废不计分；≥3 人局只更新“系统代管”投影，对局继续。
+   */
+  private void adjudicate(Match row, long requester) {
+    if (!MatchPlayers.multi(read(row.payload))) {
+      return;
+    }
+    // 先读旧值识别“我也在超时后才回来”，再刷新自己，避免刚回来的请求者被判离线。
+    MatchSessionService.Presence before = sessions.presence(row.id).get(requester);
+    sessions.touch(row.id, requester, false);
+    if (!"PLAYING".equals(row.status)) {
+      return;
+    }
+    ObjectNode payload = read(row.payload);
+    List<MatchPlayers.Human> humans = MatchPlayers.humans(payload);
+    if (humans.size() < 2) {
+      return;
+    }
+    Map<Long, MatchSessionService.Presence> presence = sessions.presence(row.id);
+    if (presence.isEmpty()) {
+      // 缓存丢失按“全部在线”处理，绝不误判代管或判负。
+      return;
+    }
+    long now = clock.millis();
+    long offlineMillis = rules.offlineSeconds() * 1000L;
+    boolean meLate = before != null && now - before.seenAt() > offlineMillis;
+    if (humans.size() == 2) {
+      MatchPlayers.Human rival = humans.get(0).userId() == requester ? humans.get(1) : humans.get(0);
+      // SEC-02：封禁期间心跳在 Controller 之前被拒绝，不能据此判负；视作“在场未知”继续等待。
+      if (bans.banned(rival.userId())) {
+        return;
+      }
+      MatchSessionService.Presence seen = presence.get(rival.userId());
+      boolean rivalLate = seen != null && now - seen.seenAt() > offlineMillis;
+      if (!rivalLate) {
+        return;
+      }
+      int rivalSeat = rival.seat();
+      int mySeat = seatOfUser(humans, requester);
+      if (meLate) {
+        // 谁的网络先恢复谁赢是不公平的；双方都超时即中止作废。
+        Map<Integer, String> outcomes = new LinkedHashMap<>();
+        Map<Integer, String> reasons = new LinkedHashMap<>();
+        for (MatchPlayers.Human human : humans) {
+          outcomes.put(human.seat(), "UNFINISHED");
+          reasons.put(human.seat(), "MUTUAL_OFFLINE");
+        }
+        settlement.end(row, "FINISHED", "MUTUAL_OFFLINE", outcomes, reasons, Set.of());
+      } else if (!hasHumanOpponent(row, payload, humans)) {
+        // 同阵营二人局没有真人对手：一方离线只记未完成，不判负（v3.1 斗地主双农民口径）。
+        Map<Integer, String> outcomes = new LinkedHashMap<>();
+        Map<Integer, String> reasons = new LinkedHashMap<>();
+        for (MatchPlayers.Human human : humans) {
+          outcomes.put(human.seat(), "UNFINISHED");
+          reasons.put(human.seat(), human.seat() == rivalSeat ? "OFFLINE_LOSS" : "OPPONENT_LEFT");
+        }
+        settlement.end(row, "FINISHED", "NO_HUMAN_OPPONENT", outcomes, reasons,
+            Set.of(rivalSeat));
+      } else {
+        Map<Integer, String> outcomes = new LinkedHashMap<>();
+        Map<Integer, String> reasons = new LinkedHashMap<>();
+        outcomes.put(mySeat, "WIN");
+        outcomes.put(rivalSeat, "LOSS");
+        reasons.put(mySeat, "OPPONENT_LEFT");
+        reasons.put(rivalSeat, "OFFLINE_LOSS");
+        settlement.end(row, "FINISHED", "OFFLINE_LOSS", outcomes, reasons, Set.of(rivalSeat));
+      }
+    }
+    // ≥3 人局只更新“系统代管”投影（由 MatchStore.view 计算），对局继续；
+    // 全员离线作废只由 MatchExpiryService.allOffline 在 10 分钟阈值后触发，这里无可达分支。
+  }
+
+  private static long otherUserId(List<MatchPlayers.Human> humans, int seat) {
+    for (MatchPlayers.Human human : humans) {
+      if (human.seat() != seat) {
+        return human.userId();
+      }
+    }
+    return -1;
+  }
+
+  private static long otherUserId(List<MatchPlayers.Human> humans, long userId) {
+    for (MatchPlayers.Human human : humans) {
+      if (human.userId() != userId) {
+        return human.userId();
+      }
+    }
+    return -1;
+  }
+
+  private static int seatOfUser(List<MatchPlayers.Human> humans, long userId) {
+    for (MatchPlayers.Human human : humans) {
+      if (human.userId() == userId) {
+        return human.seat();
+      }
+    }
+    return -1;
   }
 
   /** 旧棋类写入/回放入口禁止跨类型复用冒险主键，包括重复开局命令。 */

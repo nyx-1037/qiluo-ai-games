@@ -82,6 +82,7 @@ const time = (value: string) => {
           <span class="ql-muted">
             <time :datetime="move.createdAt">{{ time(move.createdAt) }}</time>
             <template v-if="sourceLabel(move.source)"> · {{ sourceLabel(move.source) }}</template>
+            <template v-if="move.hosted"> · 托管</template>
           </span>
         </li>
       </ol>

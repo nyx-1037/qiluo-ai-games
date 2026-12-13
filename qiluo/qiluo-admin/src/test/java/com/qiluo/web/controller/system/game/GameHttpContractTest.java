@@ -1,6 +1,9 @@
 package com.qiluo.web.controller.system.game;
 
 import static com.qiluo.system.game.infrastructure.GameJson.object;
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertNull;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.doAnswer;
@@ -22,10 +25,16 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.qiluo.common.core.domain.entity.SysUser;
 import com.qiluo.common.core.domain.model.LoginUser;
+import com.qiluo.common.game.GameContracts.Autopilot;
 import com.qiluo.common.game.GameContracts.Command;
 import com.qiluo.common.game.GameException;
+import com.qiluo.common.game.LobbyContracts.Board;
+import com.qiluo.common.game.LobbyContracts.JoinRoom;
 import com.qiluo.common.game.api.GameModelService;
 import com.qiluo.common.game.api.GameService;
+import com.qiluo.common.game.api.LeaderboardService;
+import com.qiluo.common.game.api.LobbyService;
+import com.qiluo.common.game.api.MultiplayerMatchService;
 import com.qiluo.framework.config.SecurityConfig;
 import com.qiluo.framework.config.properties.PermitAllUrlProperties;
 import com.qiluo.framework.security.filter.JwtAuthenticationTokenFilter;
@@ -71,11 +80,14 @@ class GameHttpContractTest {
   @Autowired private WebApplicationContext context;
   @Autowired private GameService games;
   @Autowired private GameModelService models;
+  @Autowired private LobbyService lobbies;
+  @Autowired private LeaderboardService leaderboards;
+  @Autowired private MultiplayerMatchService multiplayer;
   private MockMvc mvc;
 
   @BeforeEach
   void setup() {
-    reset(games, models);
+    reset(games, models, lobbies, leaderboards, multiplayer);
     mvc = MockMvcBuilders.webAppContextSetup(context).apply(springSecurity()).build();
   }
 
@@ -102,9 +114,27 @@ class GameHttpContractTest {
         Arguments.of("GET", "/game/matches/match/updates", ""),
         Arguments.of("POST", "/game/matches/match/actions", command()),
         Arguments.of("POST", "/game/matches/match/ai-turns", "{\"expectedVersion\":0}"),
+        Arguments.of("POST", "/game/matches/match/autopilot", autopilot()),
         Arguments.of("POST", "/game/matches/match/settings", settings()),
         Arguments.of("POST", "/game/matches/match/abandon", ""),
         Arguments.of("GET", "/game/matches/match/replay", ""),
+        Arguments.of("GET", "/game/lobby/rooms", ""),
+        Arguments.of("GET", "/game/lobby/me", ""),
+        Arguments.of("POST", "/game/lobby/rooms", createRoom()),
+        Arguments.of("POST", "/game/lobby/rooms/join", joinRoom()),
+        Arguments.of("GET", "/game/rooms/room", ""),
+        Arguments.of("POST", "/game/rooms/room/ready", ready()),
+        Arguments.of("POST", "/game/rooms/room/ai-fill", aiFill()),
+        Arguments.of("POST", "/game/rooms/room/leave", ""),
+        Arguments.of("POST", "/game/rooms/room/start", ""),
+        Arguments.of("POST", "/game/rooms/room/cancel-start", ""),
+        Arguments.of("POST", "/game/matchmaking", queue()),
+        Arguments.of("GET", "/game/matchmaking", ""),
+        Arguments.of("DELETE", "/game/matchmaking", ""),
+        Arguments.of("GET", "/game/leaderboard?gameType=GOMOKU", ""),
+        Arguments.of("GET", "/game/history", ""),
+        Arguments.of("GET", "/game/history/stats", ""),
+        Arguments.of("GET", "/game/sessions", ""),
         Arguments.of("GET", "/system/gameModel", ""),
         Arguments.of("POST", "/system/gameModel", model()),
         Arguments.of("PUT", "/system/gameModel", model()),
@@ -181,6 +211,8 @@ class GameHttpContractTest {
     mvc.perform(post("/game/matches/m/ai-turns").with(login("game:match:play"))
         .contentType(MediaType.APPLICATION_JSON).content("{\"expectedVersion\":0}"))
         .andExpect(status().isOk());
+    mvc.perform(post("/game/matches/m/autopilot").with(login("game:match:play"))
+        .contentType(MediaType.APPLICATION_JSON).content(autopilot())).andExpect(status().isOk());
     mvc.perform(post("/game/matches/m/settings").with(login("game:match:play"))
         .contentType(MediaType.APPLICATION_JSON).content(settings())).andExpect(status().isOk());
     mvc.perform(post("/game/matches/m/abandon").with(login("game:match:play")))
@@ -193,6 +225,7 @@ class GameHttpContractTest {
         .andExpect(status().isOk());
     verify(games).create(eq(7L), any());
     verify(games).requestAi(7, "m", 0);
+    verify(games).autopilot(eq(7L), eq("m"), any(Autopilot.class));
     verify(games).settings(eq(7L), eq("m"), any());
     verify(games).abandon(7, "m");
     verify(games).saveAgent(eq(7L), any(), eq(false));
@@ -224,6 +257,44 @@ class GameHttpContractTest {
         .contentType(MediaType.APPLICATION_JSON).content(body)).andExpect(status().isBadRequest())
         .andExpect(jsonPath("$.msg").value("请求参数或动作格式不符合契约"));
     verifyNoInteractions(games, models);
+  }
+
+  static Stream<String> invalidAutopilot() {
+    return Stream.of(
+        "{\"expectedVersion\":0}",
+        "{\"expectedVersion\":0,\"enabled\":\"true\"}",
+        "{\"expectedVersion\":0,\"enabled\":1}",
+        "{\"expectedVersion\":0,\"enabled\":null}",
+        "{\"expectedVersion\":0,\"enabled\":true,\"agentId\":\"1\"}",
+        "{\"expectedVersion\":0,\"enabled\":true,\"agentId\":0}",
+        "{\"expectedVersion\":0,\"enabled\":true,\"agentId\":1.5}",
+        "{\"expectedVersion\":0,\"enabled\":true,\"userId\":8}",
+        "{\"expectedVersion\":0,\"enabled\":true,\"agent\":{\"name\":\"伪造人设\"}}",
+        "{\"expectedVersion\":-1,\"enabled\":true}",
+        autopilot() + "{}");
+  }
+
+  @ParameterizedTest
+  @MethodSource("invalidAutopilot")
+  void Autopilot_InvalidInput_RejectsWithoutService(String body) throws Exception {
+    mvc.perform(post("/game/matches/m/autopilot").with(login("game:match:play"))
+        .contentType(MediaType.APPLICATION_JSON).content(body)).andExpect(status().isBadRequest())
+        .andExpect(jsonPath("$.msg").value("请求参数或动作格式不符合契约"));
+    verifyNoInteractions(games, models);
+  }
+
+  @Test
+  void Autopilot_ValidInput_IgnoresClientOwnerAndMapsOnlyContractFields() throws Exception {
+    when(games.autopilot(eq(7L), eq("m"), any())).thenReturn(object().put("version", 4));
+    mvc.perform(post("/game/matches/m/autopilot?userId=8").with(login("game:match:play"))
+        .contentType(MediaType.APPLICATION_JSON)
+        .content("{\"expectedVersion\":4,\"enabled\":true,\"agentId\":null}"))
+        .andExpect(status().isOk()).andExpect(jsonPath("$.data.version").value(4));
+    var captured = org.mockito.ArgumentCaptor.forClass(Autopilot.class);
+    verify(games).autopilot(eq(7L), eq("m"), captured.capture());
+    assertEquals(4L, captured.getValue().expectedVersion());
+    assertTrue(captured.getValue().enabled());
+    assertNull(captured.getValue().agentId());
   }
 
   static Stream<String> validEstateActions() {
@@ -395,6 +466,102 @@ class GameHttpContractTest {
         .andExpect(jsonPath("$.msg").value("游戏服务暂不可用，请同步重试"));
   }
 
+  @Test
+  void JoinRoom_NumericCode_Rejected() throws Exception {
+    mvc.perform(post("/game/lobby/rooms/join").with(login("game:match:play"))
+        .contentType(MediaType.APPLICATION_JSON).content("{\"code\":482916}"))
+        .andExpect(status().isBadRequest());
+    verifyNoInteractions(lobbies);
+  }
+
+  @Test
+  void JoinRoom_LeadingZeroCode_Accepted() throws Exception {
+    when(lobbies.joinRoom(eq(7L), any())).thenReturn(object().put("id", "room"));
+    mvc.perform(post("/game/lobby/rooms/join").with(login("game:match:play"))
+        .contentType(MediaType.APPLICATION_JSON).content("{\"code\":\"000123\"}"))
+        .andExpect(status().isOk());
+    var captured = org.mockito.ArgumentCaptor.forClass(JoinRoom.class);
+    verify(lobbies).joinRoom(eq(7L), captured.capture());
+    assertEquals("000123", captured.getValue().code());
+  }
+
+  @Test
+  void CreateRoom_UnknownField_Rejected() throws Exception {
+    mvc.perform(post("/game/lobby/rooms").with(login("game:match:play"))
+        .contentType(MediaType.APPLICATION_JSON)
+        .content("{\"gameType\":\"GOMOKU\",\"visibility\":\"PUBLIC\",\"players\":2,"
+            + "\"aiFill\":false,\"userId\":8}"))
+        .andExpect(status().isBadRequest());
+    verifyNoInteractions(lobbies);
+  }
+
+  @Test
+  void Leaderboard_Adventure_Rejected() throws Exception {
+    when(leaderboards.leaderboard(7, "ADVENTURE", Board.RATED, 1, 20))
+        .thenThrow(new GameException(400, "该游戏不设排行榜"));
+    mvc.perform(get("/game/leaderboard?gameType=ADVENTURE").with(login("game:plaza:list")))
+        .andExpect(status().isBadRequest()).andExpect(jsonPath("$.msg").value("该游戏不设排行榜"));
+  }
+
+  @Test
+  void Rooms_UserIdQueryIgnored() throws Exception {
+    when(lobbies.rooms(7, "GOMOKU", 1, 20)).thenReturn(object().put("total", 0));
+    mvc.perform(get("/game/lobby/rooms?gameType=GOMOKU&userId=8")
+        .with(login("game:plaza:list"))).andExpect(status().isOk());
+    verify(lobbies).rooms(7, "GOMOKU", 1, 20);
+  }
+
+  @Test
+  void Rooms_RequiresPlazaPermission() throws Exception {
+    mvc.perform(get("/game/lobby/rooms").with(login("game:match:query")))
+        .andExpect(status().isForbidden());
+    verifyNoInteractions(lobbies);
+  }
+
+  @Test
+  void LobbyMe_AcceptsAnyPlazaOrMatchReadPermission() throws Exception {
+    when(lobbies.me(7)).thenReturn(object());
+    for (String permission : List.of("game:plaza:list", "game:match:query", "game:match:play")) {
+      mvc.perform(get("/game/lobby/me").with(login(permission))).andExpect(status().isOk());
+    }
+    verify(lobbies, org.mockito.Mockito.times(3)).me(7);
+  }
+
+  @Test
+  void MatchmakingRead_AcceptsAnyPlazaOrMatchReadPermission() throws Exception {
+    when(lobbies.queue(7, false)).thenReturn(object());
+    for (String permission : List.of("game:plaza:list", "game:match:query", "game:match:play")) {
+      mvc.perform(get("/game/matchmaking").with(login(permission))).andExpect(status().isOk());
+    }
+    verify(lobbies, org.mockito.Mockito.times(3)).queue(7, false);
+  }
+
+  @Test
+  void RoomRead_AcceptsQueryOrPlayPermission() throws Exception {
+    when(lobbies.room(7, "room", false)).thenReturn(object());
+    for (String permission : List.of("game:match:query", "game:match:play")) {
+      mvc.perform(get("/game/rooms/room").with(login(permission))).andExpect(status().isOk());
+    }
+    mvc.perform(get("/game/rooms/room").with(login("game:plaza:list")))
+        .andExpect(status().isForbidden());
+    verify(lobbies, org.mockito.Mockito.times(2)).room(7, "room", false);
+  }
+
+  @Test
+  void Ready_RequiresPlayPermission() throws Exception {
+    mvc.perform(post("/game/rooms/room/ready").with(login("game:match:query"))
+        .contentType(MediaType.APPLICATION_JSON).content("{\"ready\":true}"))
+        .andExpect(status().isForbidden());
+    verifyNoInteractions(lobbies);
+  }
+
+  @Test
+  void History_RequiresQueryPermission() throws Exception {
+    mvc.perform(get("/game/history").with(login("game:plaza:list")))
+        .andExpect(status().isForbidden());
+    verifyNoInteractions(leaderboards);
+  }
+
   private static String command() {
     // action 故意放在版本前面，防止嵌套解析误把同级字段当成尾随 JSON。
     return "{\"commandId\":\"c\",\"action\":{\"type\":\"PLACE\",\"row\":1,\"col\":2},\"expectedVersion\":0}";
@@ -413,6 +580,30 @@ class GameHttpContractTest {
     return "{\"commandId\":\"s\",\"expectedVersion\":0,\"mode\":\"HYBRID\",\"thinkingEnabled\":false}";
   }
 
+  private static String autopilot() {
+    return "{\"expectedVersion\":0,\"enabled\":true}";
+  }
+
+  private static String createRoom() {
+    return "{\"gameType\":\"GOMOKU\",\"visibility\":\"PUBLIC\",\"players\":2,\"aiFill\":false}";
+  }
+
+  private static String joinRoom() {
+    return "{\"code\":\"000123\"}";
+  }
+
+  private static String ready() {
+    return "{\"ready\":true}";
+  }
+
+  private static String aiFill() {
+    return "{\"enabled\":true}";
+  }
+
+  private static String queue() {
+    return "{\"gameType\":\"GOMOKU\",\"players\":2}";
+  }
+
   private static String model() {
     return "{\"name\":\"测试\",\"kind\":\"TEXT\",\"provider\":\"OPENAI\","
         + "\"baseUrl\":\"https://example.invalid/v1\",\"model\":\"test\",\"credentialType\":\"ENV\","
@@ -426,7 +617,7 @@ class GameHttpContractTest {
   @Import({SecurityConfig.class, PermissionService.class, PermitAllUrlProperties.class,
       AuthenticationEntryPointImpl.class, GameWebConfiguration.class, GameController.class,
       GameModelController.class, GameAiMonitorController.class, AdventureController.class,
-      GameExceptionAdvice.class})
+      GameLobbyController.class, GameSocialController.class, GameExceptionAdvice.class})
   static class WebTestConfiguration {
     @Bean
     static InstantiationAwareBeanPostProcessor mockIsolation() {
@@ -452,6 +643,15 @@ class GameHttpContractTest {
 
     @Bean
     GameModelService models() { return mock(GameModelService.class); }
+
+    @Bean
+    LobbyService lobbies() { return mock(LobbyService.class); }
+
+    @Bean
+    LeaderboardService leaderboards() { return mock(LeaderboardService.class); }
+
+    @Bean
+    MultiplayerMatchService multiplayer() { return mock(MultiplayerMatchService.class); }
 
     @Bean
     static MethodValidationPostProcessor validation() {

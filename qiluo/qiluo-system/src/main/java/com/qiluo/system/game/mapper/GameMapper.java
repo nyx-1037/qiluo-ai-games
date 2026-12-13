@@ -27,10 +27,20 @@ public interface GameMapper {
   int deleteAgent(@Param("owner") long owner, @Param("id") long id);
   Match match(@Param("owner") long owner, @Param("id") String id);
   Match lockMatch(@Param("owner") long owner, @Param("id") String id);
+  /** 参与者访问闸口用：按主键取对局，不带 owner 过滤，归属由 MatchStore.seatOf 判定。 */
+  Match matchById(String id);
+  Match lockMatchById(String id);
   Match created(@Param("owner") long owner, @Param("command") String command);
   List<Match> matches(long owner);
+  /** 过期收尾候选：只取带 arena 的进行中对局；旧存档永不自动超时。 */
+  List<Match> expiredMatches(@Param("soloCutoff") LocalDateTime soloCutoff,
+      @Param("multiCutoff") LocalDateTime multiCutoff, @Param("limit") int limit);
   int insertMatch(Match row);
   int casMatch(Match row);
+  /** 终局后的版本中性写入：payload 里的结算字段不产生第二帧回放事件。 */
+  int touchFinishedMatch(Match row);
+  /** 版本中性写入：只更新服务端快照，不递增 version，也不改 update_time。 */
+  int touchMatch(Match row);
   List<Payload> moves(String matchId);
   Payload command(@Param("matchId") String matchId, @Param("command") String command);
   int insertMove(Payload row);

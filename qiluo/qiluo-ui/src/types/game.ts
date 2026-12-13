@@ -1,4 +1,6 @@
 /** 游戏 API 契约：生产与本地模拟共用，身份、随机结果与胜负由服务端确认。 */
+import type { Arena, EndReason, MultiplayerMeta, Outcome, SeatControl, UnratedReason } from './lobby'
+
 export type GameType = 'GOMOKU' | 'DOUDIZHU' | 'AEROPLANE' | 'MONOPOLY' | 'XIANGQI' | 'GO' | 'CHECKERS' | 'WEREWOLF'
 export type AiMode = 'HYBRID' | 'TEXT_ONLY' | 'DECISION_ONLY'
 export type AiPhase = 'QUEUED' | 'ANALYZING' | 'DECIDING' | 'COMPLETED' | 'FALLBACK' | 'CANCELLED'
@@ -25,6 +27,8 @@ export interface GameCatalog {
   maxAi: number
   defaultVariant?: string
   variants?: GameVariant[]
+  /** 联机元数据；旧缓存响应可能没有该字段。 */
+  multiplayer?: MultiplayerMeta
 }
 
 /** 模型编号为空表示使用管理员声明的同类默认模型，并非任意选择。 */
@@ -361,6 +365,14 @@ export interface GameSeat {
   avatar: string
   human: boolean
   personality: string
+  /** 席位控制状态；单人局缺失时按本人/其他真人处理。 */
+  control?: SeatControl
+  /** 该席位当前由系统代管。 */
+  hosted?: boolean
+  /** null = 在场未知，按在线处理。 */
+  online?: boolean | null
+  /** 离线起始时刻（epoch 毫秒）。 */
+  offlineSince?: number | null
 }
 
 /** 进行中仅公开动作，moves 是最近至多一百条，不是完整回放。 */
@@ -369,7 +381,10 @@ export interface GameMove {
   seat: number
   text: string
   action: GameAction
+  /** 来源：HUMAN/MODEL/LOCAL/SYSTEM/TIMEOUT；多人局的超时代走使用 TIMEOUT。 */
   source: string
+  /** 该步由 AI 托管代打人类席位；source 仍保留模型/规则来源。 */
+  hosted?: boolean
   createdAt: string
 }
 
@@ -380,6 +395,21 @@ export interface GameJob {
   message: string
   startedAt: string
   elapsedMs: number
+  /** 本任务实际操作的席位；托管任务为 humanSeat。 */
+  seat?: number
+  /** 创建任务时的对局版本，前端据此判断被取消的托管是否仍占用当前回合。 */
+  version?: number
+  /** 该任务由 AI 托管代替玩家发起。 */
+  autopilot?: boolean
+}
+
+/** 对局视图里的托管状态；不包含托管智能体的模型编号与描述。 */
+export interface AutopilotView {
+  enabled: boolean
+  id?: number
+  name: string
+  avatar: string
+  personality: string
 }
 
 export interface GameMatch extends MatchPreferences {
@@ -391,6 +421,8 @@ export interface GameMatch extends MatchPreferences {
   humanSeat: number
   seats: GameSeat[]
   state: GameState
+  /** null 表示本局从未开启托管。 */
+  autopilot?: AutopilotView | null
   canConfigure: boolean
   createdAt: string
   updatedAt: string
@@ -398,6 +430,38 @@ export interface GameMatch extends MatchPreferences {
   job?: GameJob | null
   result?: string
   simulated?: boolean
+  /** 联机模式；旧存档缺失时按 SOLO 处理。 */
+  arena?: Arena
+  /** 请求者在引擎中的席位；SOLO 等于 humanSeat。 */
+  mySeat?: number
+  /** 当前回合是否由自动策略执行（AI 席位、系统代管或托管）。 */
+  turnAutomated?: boolean
+  /** 当前回合截止时刻；null 表示未启用回合时限。 */
+  turnDeadline?: string | null
+  /** 服务端计算的当前回合剩余毫秒；旧后端缺失时前端按 turnSeconds 回落。 */
+  turnRemainingMs?: number
+  /** 掉线判定阈值（秒）；SOLO 为 0。 */
+  offlineSeconds?: number
+  /** 回合时限（秒）；0 表示关闭。 */
+  turnSeconds?: number
+  /** 我的席位累计回合超时次数。 */
+  timeoutCount?: number
+  /** 回合超时判负/代管的阈值（默认 3）。 */
+  timeoutLimit?: number
+  /** 我的席位被系统代走的步数。 */
+  hostedSteps?: number
+  /** 我的主结果；进行中为 null。 */
+  myOutcome?: Outcome | null
+  /** 终局原因码；进行中为 null。 */
+  endReason?: EndReason | null
+  /** 是否计入天梯分；未结算为 null。 */
+  rated?: boolean | null
+  /** 本局积分变化；未计分为 null。 */
+  ratingDelta?: number | null
+  /** 结算后积分；未计分为 null。 */
+  ratingAfter?: number | null
+  /** 不计分原因；计分或未结算为 null。 */
+  unratedReason?: UnratedReason | null
 }
 
 /** 与 frames 按数组位置一一对应，seq 不一定等于动作数量。 */

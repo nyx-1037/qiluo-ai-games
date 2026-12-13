@@ -1,0 +1,401 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "https://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.qiluo.system.game.mapper.LobbyMapper">
+  <resultMap id="room" type="com.qiluo.system.game.domain.LobbyRows$Room">
+    <id property="id" column="id"/><result property="code" column="code"/>
+    <result property="gameType" column="game_type"/><result property="variant" column="variant"/>
+    <result property="players" column="players"/><result property="visibility" column="visibility"/>
+    <result property="status" column="status"/><result property="hostUserId" column="host_user_id"/>
+    <result property="aiFill" column="ai_fill"/><result property="matchId" column="match_id"/>
+    <result property="autoStartAt" column="auto_start_at"/>
+    <result property="createTime" column="create_time"/><result property="updateTime" column="update_time"/>
+    <result property="joined" column="joined"/>
+    <result property="hostName" column="host_name"/><result property="hostAvatar" column="host_avatar"/>
+  </resultMap>
+  <resultMap id="member" type="com.qiluo.system.game.domain.LobbyRows$Member">
+    <id property="id" column="id"/><result property="roomId" column="room_id"/>
+    <result property="userId" column="user_id"/><result property="seatNo" column="seat_no"/>
+    <result property="ready" column="ready"/><result property="hidden" column="hidden"/>
+    <result property="joinedAt" column="joined_at"/><result property="lastSeen" column="last_seen"/>
+    <result property="name" column="name"/><result property="avatar" column="avatar"/>
+  </resultMap>
+  <resultMap id="queue" type="com.qiluo.system.game.domain.LobbyRows$Queue">
+    <id property="userId" column="user_id"/><result property="gameType" column="game_type"/>
+    <result property="variant" column="variant"/><result property="players" column="players"/>
+    <result property="rating" column="rating"/><result property="hidden" column="hidden"/>
+    <result property="enqueuedAt" column="enqueued_at"/><result property="lastSeen" column="last_seen"/>
+  </resultMap>
+  <resultMap id="rank" type="com.qiluo.system.game.domain.LobbyRows$Rank">
+    <id property="userId" column="user_id"/><result property="gameType" column="game_type"/>
+    <result property="rating" column="rating"/>
+    <result property="ratedPlayed" column="rated_played"/><result property="ratedWins" column="rated_wins"/>
+    <result property="ratedLosses" column="rated_losses"/><result property="ratedDraws" column="rated_draws"/>
+    <result property="aiPlayed" column="ai_played"/><result property="aiWins" column="ai_wins"/>
+    <result property="aiLosses" column="ai_losses"/><result property="aiDraws" column="ai_draws"/>
+    <result property="aiUnfinished" column="ai_unfinished"/>
+    <result property="name" column="name"/><result property="avatar" column="avatar"/>
+  </resultMap>
+  <resultMap id="display" type="com.qiluo.system.game.domain.LobbyRows$Display">
+    <id property="userId" column="user_id"/><result property="name" column="name"/>
+    <result property="avatar" column="avatar"/>
+  </resultMap>
+  <resultMap id="history" type="com.qiluo.system.game.domain.LobbyRows$History">
+    <id property="id" column="id"/><result property="gameType" column="game_type"/>
+    <result property="status" column="status"/><result property="arena" column="arena"/>
+    <result property="source" column="source"/><result property="variant" column="variant"/>
+    <result property="createTime" column="create_time"/><result property="updateTime" column="update_time"/>
+    <result property="mySeat" column="my_seat"/><result property="soloSeat" column="solo_seat"/>
+    <result property="playerOutcome" column="player_outcome"/>
+    <result property="playerEndReason" column="player_end_reason"/>
+    <result property="playerRated" column="player_rated"/>
+    <result property="playerRatingDelta" column="player_rating_delta"/>
+    <result property="playerLeftEarly" column="player_left_early"/>
+    <result property="logLeftEarly" column="log_left_early"/>
+    <result property="soloOutcome" column="solo_outcome"/>
+    <result property="soloEndReason" column="solo_end_reason"/>
+    <result property="soloRated" column="solo_rated"/>
+    <result property="soloRatingDelta" column="solo_rating_delta"/>
+    <result property="soloRatingAfter" column="solo_rating_after"/>
+    <result property="soloUnratedReason" column="solo_unrated_reason"/>
+    <result property="logScored" column="log_scored"/>
+    <result property="logUnscoredReason" column="log_unscored_reason"/>
+    <result property="logDelta" column="log_delta"/>
+    <result property="logRatingAfter" column="log_rating_after"/>
+    <result property="moveCount" column="move_count"/><result property="seatCount" column="seat_count"/>
+    <result property="chapter" column="chapter"/><result property="title" column="title"/>
+  </resultMap>
+  <resultMap id="bucket" type="com.qiluo.system.game.domain.LobbyRows$Bucket">
+    <id property="gameType" column="game_type"/>
+    <result property="aiPlayed" column="ai_played"/><result property="aiWins" column="ai_wins"/>
+    <result property="aiLosses" column="ai_losses"/><result property="aiDraws" column="ai_draws"/>
+    <result property="aiUnfinished" column="ai_unfinished"/>
+    <result property="multiPlayed" column="multi_played"/>
+    <result property="multiWins" column="multi_wins"/>
+    <result property="multiLosses" column="multi_losses"/>
+    <result property="multiDraws" column="multi_draws"/>
+    <result property="multiUnfinished" column="multi_unfinished"/>
+  </resultMap>
+  <resultMap id="session" type="com.qiluo.system.game.domain.LobbyRows$Session">
+    <id property="id" column="id"/><result property="gameType" column="game_type"/>
+    <result property="status" column="status"/><result property="arena" column="arena"/>
+    <result property="version" column="version"/><result property="mySeat" column="my_seat"/>
+    <result property="humanSeat" column="human_seat"/><result property="turnSeat" column="turn_seat"/>
+    <result property="hosted" column="hosted"/><result property="opponentCount" column="opponent_count"/>
+    <result property="chapter" column="chapter"/><result property="title" column="title"/>
+    <result property="updateTime" column="update_time"/>
+  </resultMap>
+  <resultMap id="opponent" type="com.qiluo.system.game.domain.LobbyRows$Opponent">
+    <result property="matchId" column="match_id"/><result property="name" column="name"/>
+  </resultMap>
+
+  <sql id="roomColumns">
+    r.id,r.code,r.game_type,r.variant,r.players,r.visibility,r.status,r.host_user_id,
+    r.ai_fill,r.auto_start_at,r.match_id,r.create_time,r.update_time
+  </sql>
+  <sql id="memberColumns">
+    m.id,m.room_id,m.user_id,m.seat_no,m.ready,m.hidden,m.joined_at,m.last_seen,
+    COALESCE(u.nick_name,'已注销玩家') AS name,u.avatar
+  </sql>
+
+  <select id="rooms" resultMap="room">
+    SELECT <include refid="roomColumns"/>,
+      COALESCE(u.nick_name,'已注销玩家') AS host_name,u.avatar AS host_avatar,
+      (SELECT COUNT(*) FROM game_room_member c WHERE c.room_id=r.id) AS joined
+    FROM game_room r LEFT JOIN sys_user u ON u.user_id=r.host_user_id
+    WHERE r.visibility='PUBLIC' AND r.status IN ('WAITING','COUNTDOWN')
+      AND EXISTS (SELECT 1 FROM game_room_member p WHERE p.room_id=r.id AND p.last_seen &gt;= #{freshSince})
+      <if test="gameType != null and gameType != ''">AND r.game_type=#{gameType}</if>
+    ORDER BY r.create_time ASC,r.id ASC
+    LIMIT #{limit} OFFSET #{offset}
+  </select>
+  <select id="roomsTotal" resultType="int">
+    SELECT COUNT(*) FROM game_room r
+    WHERE r.visibility='PUBLIC' AND r.status IN ('WAITING','COUNTDOWN')
+      AND EXISTS (SELECT 1 FROM game_room_member p WHERE p.room_id=r.id AND p.last_seen &gt;= #{freshSince})
+      <if test="gameType != null and gameType != ''">AND r.game_type=#{gameType}</if>
+  </select>
+  <select id="room" resultMap="room">
+    SELECT <include refid="roomColumns"/> FROM game_room r WHERE r.id=#{id}
+  </select>
+  <select id="lockRoom" resultMap="room">
+    SELECT <include refid="roomColumns"/> FROM game_room r WHERE r.id=#{id} FOR UPDATE
+  </select>
+  <select id="roomByCode" resultMap="room">
+    SELECT <include refid="roomColumns"/> FROM game_room r WHERE r.code=#{code}
+  </select>
+  <select id="lockUser" resultType="long">
+    SELECT user_id FROM sys_user WHERE user_id=#{user} AND del_flag='0' AND status='0' FOR UPDATE
+  </select>
+  <insert id="insertRoom">
+    INSERT INTO game_room(id,code,game_type,variant,players,visibility,status,host_user_id,ai_fill,
+      auto_start_at,match_id,create_time,update_time)
+    VALUES(#{id},#{code},#{gameType},#{variant},#{players},#{visibility},#{status},#{hostUserId},
+      #{aiFill},#{autoStartAt,jdbcType=TIMESTAMP},#{matchId,jdbcType=VARCHAR},#{createTime},#{updateTime})
+  </insert>
+  <update id="touchRoom">UPDATE game_room SET update_time=#{now} WHERE id=#{id}</update>
+  <update id="updateAiFill">
+    UPDATE game_room SET ai_fill=#{aiFill},update_time=#{now} WHERE id=#{id}
+  </update>
+  <update id="cancelCountdown">
+    UPDATE game_room SET status='WAITING',auto_start_at=NULL,update_time=#{now}
+    WHERE id=#{id} AND status='COUNTDOWN'
+  </update>
+  <update id="startRoom">
+    UPDATE game_room SET status='PLAYING',match_id=#{matchId},auto_start_at=NULL,update_time=#{now}
+    WHERE id=#{id} AND status IN ('WAITING','COUNTDOWN')
+  </update>
+  <update id="updateHost">
+    UPDATE game_room SET host_user_id=#{hostUserId},update_time=#{now} WHERE id=#{id}
+  </update>
+  <delete id="deleteRoom">DELETE FROM game_room WHERE id=#{id}</delete>
+  <select id="staleRooms" resultType="string">
+    SELECT r.id FROM game_room r
+    WHERE r.status IN ('WAITING','COUNTDOWN')
+      AND (EXISTS (SELECT 1 FROM game_room_member m WHERE m.room_id=r.id AND m.last_seen &lt; #{freshSince})
+        OR NOT EXISTS (SELECT 1 FROM game_room_member n WHERE n.room_id=r.id))
+    ORDER BY r.update_time ASC
+    LIMIT #{limit}
+  </select>
+
+  <select id="members" resultMap="member">
+    SELECT <include refid="memberColumns"/>
+    FROM game_room_member m LEFT JOIN sys_user u ON u.user_id=m.user_id
+    WHERE m.room_id=#{roomId} ORDER BY m.seat_no
+  </select>
+  <select id="member" resultMap="member">
+    SELECT <include refid="memberColumns"/>
+    FROM game_room_member m LEFT JOIN sys_user u ON u.user_id=m.user_id
+    WHERE m.user_id=#{userId} LIMIT 1
+  </select>
+  <select id="memberOfRoom" resultMap="member">
+    SELECT <include refid="memberColumns"/>
+    FROM game_room_member m LEFT JOIN sys_user u ON u.user_id=m.user_id
+    WHERE m.room_id=#{roomId} AND m.user_id=#{userId}
+  </select>
+  <insert id="insertMember" useGeneratedKeys="true" keyProperty="id">
+    INSERT INTO game_room_member(room_id,user_id,seat_no,ready,hidden,joined_at,last_seen)
+    VALUES(#{roomId},#{userId},#{seatNo},#{ready},#{hidden},#{joinedAt},#{lastSeen})
+  </insert>
+  <update id="touchMember">
+    UPDATE game_room_member SET hidden=#{hidden},last_seen=UTC_TIMESTAMP()
+    WHERE room_id=#{roomId} AND user_id=#{userId}
+  </update>
+  <update id="updateMemberReady">
+    UPDATE game_room_member SET ready=#{ready} WHERE room_id=#{roomId} AND user_id=#{userId}
+  </update>
+  <update id="resetReady">
+    UPDATE game_room_member SET ready=0 WHERE room_id=#{roomId} AND user_id&lt;&gt;#{hostUserId}
+  </update>
+  <delete id="deleteMember">
+    DELETE FROM game_room_member WHERE room_id=#{roomId} AND user_id=#{userId}
+  </delete>
+  <delete id="deleteMembersByRoom">DELETE FROM game_room_member WHERE room_id=#{roomId}</delete>
+  <delete id="deleteMembersNotIn">
+    DELETE FROM game_room_member WHERE room_id=#{roomId}
+    <if test="userIds != null and userIds.size() &gt; 0">
+      AND user_id NOT IN
+      <foreach collection="userIds" item="userId" open="(" separator="," close=")">#{userId}</foreach>
+    </if>
+  </delete>
+
+  <select id="queue" resultMap="queue">
+    SELECT user_id,game_type,variant,players,rating,hidden,enqueued_at,last_seen
+    FROM game_match_queue WHERE user_id=#{userId}
+  </select>
+  <select id="queuePool" resultMap="queue">
+    SELECT user_id,game_type,variant,players,rating,hidden,enqueued_at,last_seen
+    FROM game_match_queue
+    WHERE game_type=#{gameType} AND variant=#{variant} AND players=#{players}
+      AND last_seen &gt;= #{freshSince}
+    ORDER BY enqueued_at,user_id
+  </select>
+  <select id="queuePoolSize" resultType="int">
+    SELECT COUNT(*) FROM game_match_queue
+    WHERE game_type=#{gameType} AND variant=#{variant} AND players=#{players}
+  </select>
+  <select id="ratingOf" resultType="java.lang.Integer">
+    SELECT rating FROM game_player_stats WHERE game_type=#{gameType} AND user_id=#{userId}
+  </select>
+  <insert id="insertQueue">
+    INSERT INTO game_match_queue(user_id,game_type,variant,players,rating,hidden,enqueued_at,last_seen)
+    VALUES(#{userId},#{gameType},#{variant},#{players},#{rating},#{hidden},#{enqueuedAt},#{lastSeen})
+  </insert>
+  <update id="touchQueue">
+    UPDATE game_match_queue SET hidden=#{hidden},last_seen=UTC_TIMESTAMP() WHERE user_id=#{userId}
+  </update>
+  <delete id="dequeue">DELETE FROM game_match_queue WHERE user_id=#{userId}</delete>
+  <delete id="claim">
+    DELETE FROM game_match_queue WHERE user_id IN
+    <foreach collection="userIds" item="userId" open="(" separator="," close=")">#{userId}</foreach>
+    AND hidden=0 AND last_seen &gt;= #{freshSince}
+  </delete>
+  <delete id="deleteStaleQueues">
+    DELETE FROM game_match_queue WHERE last_seen &lt; #{freshSince} LIMIT #{limit}
+  </delete>
+
+  <select id="leaderboard" resultMap="rank">
+    SELECT s.user_id,s.game_type,s.rating,s.rated_played,s.rated_wins,s.rated_losses,s.rated_draws,
+      s.ai_played,s.ai_wins,s.ai_losses,s.ai_draws,s.ai_unfinished,
+      COALESCE(u.nick_name,'已注销玩家') AS name,u.avatar
+    FROM game_player_stats s
+    JOIN sys_user u ON u.user_id=s.user_id AND u.del_flag='0' AND u.status='0'
+    WHERE s.game_type=#{gameType}
+    <choose>
+      <when test="board == 'AI'">AND s.ai_played &gt; 0</when>
+      <otherwise>AND s.rated_played &gt;= #{minRatedGames}</otherwise>
+    </choose>
+    ORDER BY
+    <choose>
+      <when test="board == 'AI'">
+        s.ai_wins DESC,(s.ai_wins / s.ai_played) DESC,s.ai_played ASC,s.user_id ASC
+      </when>
+      <otherwise>s.rating DESC,s.rated_wins DESC,s.rated_played ASC,s.user_id ASC</otherwise>
+    </choose>
+    LIMIT #{limit} OFFSET #{offset}
+  </select>
+  <select id="leaderboardTotal" resultType="int">
+    SELECT COUNT(*) FROM game_player_stats s
+    JOIN sys_user u ON u.user_id=s.user_id AND u.del_flag='0' AND u.status='0'
+    WHERE s.game_type=#{gameType}
+    <choose>
+      <when test="board == 'AI'">AND s.ai_played &gt; 0</when>
+      <otherwise>AND s.rated_played &gt;= #{minRatedGames}</otherwise>
+    </choose>
+  </select>
+  <select id="userStats" resultMap="rank">
+    SELECT s.user_id,s.game_type,s.rating,s.rated_played,s.rated_wins,s.rated_losses,s.rated_draws,
+      s.ai_played,s.ai_wins,s.ai_losses,s.ai_draws,s.ai_unfinished,
+      COALESCE(u.nick_name,'已注销玩家') AS name,u.avatar
+    FROM game_player_stats s LEFT JOIN sys_user u ON u.user_id=s.user_id
+    WHERE s.game_type=#{gameType} AND s.user_id=#{userId}
+  </select>
+  <select id="ratedRank" resultType="int">
+    SELECT COUNT(*)+1 FROM game_player_stats s
+    JOIN sys_user u ON u.user_id=s.user_id AND u.del_flag='0' AND u.status='0'
+    WHERE s.game_type=#{gameType} AND s.rated_played &gt;= #{minRatedGames} AND s.user_id&lt;&gt;#{userId}
+      AND (s.rating &gt; #{rating}
+        OR (s.rating=#{rating} AND s.rated_wins &gt; #{wins})
+        OR (s.rating=#{rating} AND s.rated_wins=#{wins} AND s.rated_played &lt; #{played})
+        OR (s.rating=#{rating} AND s.rated_wins=#{wins} AND s.rated_played=#{played}
+            AND s.user_id &lt; #{userId}))
+  </select>
+  <select id="aiRank" resultType="int">
+    SELECT COUNT(*)+1 FROM game_player_stats s
+    JOIN sys_user u ON u.user_id=s.user_id AND u.del_flag='0' AND u.status='0'
+    WHERE s.game_type=#{gameType} AND s.ai_played &gt; 0 AND s.user_id&lt;&gt;#{userId}
+      AND (s.ai_wins &gt; #{aiWins}
+        OR (s.ai_wins=#{aiWins} AND s.ai_wins * #{aiPlayed} &gt; #{aiWins} * s.ai_played)
+        OR (s.ai_wins=#{aiWins} AND s.ai_wins * #{aiPlayed} = #{aiWins} * s.ai_played
+            AND s.ai_played &lt; #{aiPlayed})
+        OR (s.ai_wins=#{aiWins} AND s.ai_wins * #{aiPlayed} = #{aiWins} * s.ai_played
+            AND s.ai_played=#{aiPlayed} AND s.user_id &lt; #{userId}))
+  </select>
+  <select id="displayUser" resultMap="display">
+    SELECT user_id,COALESCE(nick_name,'已注销玩家') AS name,avatar FROM sys_user WHERE user_id=#{userId}
+  </select>
+  <select id="historyOpponents" resultMap="opponent">
+    SELECT p.match_id,COALESCE(u.nick_name,'已注销玩家') AS name
+    FROM game_match_player p LEFT JOIN sys_user u ON u.user_id=p.user_id
+    WHERE p.match_id IN
+    <foreach collection="ids" item="id" open="(" separator="," close=")">#{id}</foreach>
+      AND p.user_id&lt;&gt;#{userId}
+    ORDER BY p.match_id,p.seat
+  </select>
+
+  <sql id="historyFilter">
+    (m.user_id=#{me}
+      OR EXISTS (SELECT 1 FROM game_match_player p WHERE p.match_id=m.id AND p.user_id=#{me}))
+    <if test="gameType != null and gameType != ''">AND m.game_type=#{gameType}</if>
+    <if test="status != null and status != ''">AND m.status=#{status}</if>
+    <if test="arena != null and arena != ''">
+      AND COALESCE(JSON_UNQUOTE(JSON_EXTRACT(m.payload,'$.arena')),'SOLO')=#{arena}
+    </if>
+    <if test="outcome != null and outcome != ''">
+      AND COALESCE(p0.outcome,JSON_UNQUOTE(JSON_EXTRACT(m.payload,'$.outcome')))=#{outcome}
+    </if>
+    <if test="keyword != null and keyword != ''">
+      AND (m.id LIKE CONCAT('%',#{keyword},'%')
+        OR JSON_UNQUOTE(JSON_EXTRACT(m.payload,'$.title')) LIKE CONCAT('%',#{keyword},'%')
+        OR EXISTS (SELECT 1 FROM game_match_player p2 JOIN sys_user u2 ON u2.user_id=p2.user_id
+                   WHERE p2.match_id=m.id AND p2.user_id&lt;&gt;#{me}
+                     AND u2.nick_name LIKE CONCAT('%',#{keyword},'%')))
+    </if>
+  </sql>
+  <select id="history" resultMap="history">
+    SELECT page.id,m.game_type,m.status,m.create_time,m.update_time,
+      COALESCE(JSON_UNQUOTE(JSON_EXTRACT(m.payload,'$.arena')),'SOLO') AS arena,
+      JSON_UNQUOTE(JSON_EXTRACT(m.payload,'$.source')) AS source,
+      JSON_UNQUOTE(JSON_EXTRACT(m.payload,'$.variant')) AS variant,
+      p0.seat AS my_seat,
+      CAST(JSON_UNQUOTE(JSON_EXTRACT(m.payload,'$.humanSeat')) AS SIGNED) AS solo_seat,
+      p0.outcome AS player_outcome,p0.end_reason AS player_end_reason,
+      p0.rated AS player_rated,p0.rating_delta AS player_rating_delta,
+      p0.left_early AS player_left_early,
+      rl.left_early AS log_left_early,
+      JSON_UNQUOTE(JSON_EXTRACT(m.payload,'$.outcome')) AS solo_outcome,
+      JSON_UNQUOTE(JSON_EXTRACT(m.payload,'$.endReason')) AS solo_end_reason,
+      JSON_UNQUOTE(JSON_EXTRACT(m.payload,'$.rated')) AS solo_rated,
+      CAST(JSON_UNQUOTE(JSON_EXTRACT(m.payload,'$.ratingDelta')) AS SIGNED) AS solo_rating_delta,
+      CAST(JSON_UNQUOTE(JSON_EXTRACT(m.payload,'$.ratingAfter')) AS SIGNED) AS solo_rating_after,
+      JSON_UNQUOTE(JSON_EXTRACT(m.payload,'$.unratedReason')) AS solo_unrated_reason,
+      rl.scored AS log_scored,rl.unscored_reason AS log_unscored_reason,
+      rl.delta AS log_delta,rl.rating_after AS log_rating_after,
+      COALESCE(CAST(JSON_UNQUOTE(JSON_EXTRACT(m.payload,'$.moveCount')) AS SIGNED),
+               CAST(JSON_LENGTH(m.payload,'$.moves') AS SIGNED)) AS move_count,
+      CAST(JSON_LENGTH(m.payload,'$.seats') AS SIGNED) AS seat_count,
+      JSON_UNQUOTE(JSON_EXTRACT(m.payload,'$.title')) AS title,
+      CAST(JSON_UNQUOTE(JSON_EXTRACT(m.payload,'$.chapter')) AS SIGNED) AS chapter
+    FROM (SELECT m.id FROM game_match m
+          LEFT JOIN game_match_player p0 ON p0.match_id=m.id AND p0.user_id=#{me}
+          WHERE <include refid="historyFilter"/>
+          ORDER BY m.update_time DESC,m.id DESC
+          LIMIT #{limit} OFFSET #{offset}) page
+    JOIN game_match m ON m.id=page.id
+    LEFT JOIN game_match_player p0 ON p0.match_id=m.id AND p0.user_id=#{me}
+    LEFT JOIN game_rating_log rl ON rl.match_id=m.id AND rl.user_id=#{me}
+    ORDER BY m.update_time DESC,m.id DESC
+  </select>
+  <select id="historyTotal" resultType="int">
+    SELECT COUNT(*) FROM game_match m
+    LEFT JOIN game_match_player p0 ON p0.match_id=m.id AND p0.user_id=#{me}
+    WHERE <include refid="historyFilter"/>
+  </select>
+  <select id="soloStats" resultMap="bucket">
+    SELECT game_type,ai_played,ai_wins,ai_losses,ai_draws,ai_unfinished
+    FROM game_player_stats WHERE user_id=#{userId}
+  </select>
+  <select id="multiStats" resultMap="bucket">
+    SELECT game_type,
+      SUM(CASE WHEN outcome IN ('WIN','LOSS','DRAW') THEN 1 ELSE 0 END) AS multi_played,
+      SUM(CASE WHEN outcome='WIN' THEN 1 ELSE 0 END) AS multi_wins,
+      SUM(CASE WHEN outcome='LOSS' THEN 1 ELSE 0 END) AS multi_losses,
+      SUM(CASE WHEN outcome='DRAW' THEN 1 ELSE 0 END) AS multi_draws,
+      SUM(CASE WHEN outcome='UNFINISHED' THEN 1 ELSE 0 END) AS multi_unfinished
+    FROM game_rating_log
+    WHERE user_id=#{userId} AND (scored=1 OR unscored_reason &lt;&gt; 'SINGLE_HUMAN')
+    GROUP BY game_type
+  </select>
+  <select id="sessions" resultMap="session">
+    SELECT m.id,m.game_type,m.status,m.version,m.update_time,
+      COALESCE(JSON_UNQUOTE(JSON_EXTRACT(m.payload,'$.arena')),'SOLO') AS arena,
+      p0.seat AS my_seat,
+      CAST(JSON_UNQUOTE(JSON_EXTRACT(m.payload,'$.humanSeat')) AS SIGNED) AS human_seat,
+      CAST(JSON_UNQUOTE(JSON_EXTRACT(m.payload,'$.state.turn')) AS SIGNED) AS turn_seat,
+      COALESCE(JSON_CONTAINS(m.payload,CAST(p0.seat AS JSON),'$.systemSeats'),0) AS hosted,
+      (SELECT COUNT(*) FROM game_match_player p2 WHERE p2.match_id=m.id AND p2.user_id&lt;&gt;#{userId})
+        AS opponent_count,
+      JSON_UNQUOTE(JSON_EXTRACT(m.payload,'$.title')) AS title,
+      CAST(JSON_UNQUOTE(JSON_EXTRACT(m.payload,'$.chapter')) AS SIGNED) AS chapter
+    FROM game_match m
+    LEFT JOIN game_match_player p0 ON p0.match_id=m.id AND p0.user_id=#{userId}
+    WHERE m.status='PLAYING' AND (m.user_id=#{userId} OR p0.user_id IS NOT NULL)
+      AND m.update_time &gt;= CASE
+        WHEN COALESCE(JSON_UNQUOTE(JSON_EXTRACT(m.payload,'$.arena')),'SOLO')='MULTI'
+          AND COALESCE(JSON_LENGTH(m.payload,'$.humans'),0) &gt; 1
+        THEN #{multiFreshSince}
+        ELSE #{soloFreshSince}
+      END
+    ORDER BY (p0.user_id IS NOT NULL) DESC,m.update_time DESC,m.id ASC
+    LIMIT 20
+  </select>
+</mapper>

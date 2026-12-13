@@ -56,7 +56,7 @@ describe('模拟认证、路由与隔离', () => {
   it('详情与对局为隐藏授权菜单，管理菜单和接口仅管理员可见', () => {
     const routes = data<MenuItem[]>(request('GET', '/getRouters'))
     expect(routes.map((item) => item.path)).toEqual(['/game'])
-    expect(routes[0]!.children!.map((item) => [item.path, item.hidden])).toEqual([['plaza', false], ['detail/:gameType', true], ['play/:id', true], ['adventure/create', true], ['adventure/play/:id', true], ['agents', false], ['history', false]])
+    expect(routes[0]!.children!.map((item) => [item.path, item.hidden])).toEqual([['plaza', false], ['detail/:gameType', true], ['play/:id', true], ['adventure/create', true], ['adventure/play/:id', true], ['agents', false], ['history', false], ['lobby', false], ['leaderboard', false], ['room/:id', true]])
     expect(data<MenuItem[]>(request('GET', '/getRouters', undefined, admin)).map((item) => item.path)).toEqual(['/game', '/system', '/monitor'])
     for (const path of ['/system/gameModel', '/monitor/gameAi/calls', '/monitor/gameAi/quota', '/dashboard/screen']) expect(request('GET', path).status).toBe(403)
   })
@@ -76,7 +76,7 @@ describe('模拟认证、路由与隔离', () => {
   it('跨用户对局全部入口拒绝；响应副本、插件实例隔离；重登录续局', () => {
     const match = create()
     for (const suffix of ['', '/updates', '/replay']) expect(request('GET', `/game/matches/${match.id}${suffix}`, undefined, admin).status).toBe(404)
-    for (const suffix of ['settings', 'actions', 'ai-turns', 'abandon']) expect(request('POST', `/game/matches/${match.id}/${suffix}`, {}, admin).status).toBe(404)
+    for (const suffix of ['settings', 'actions', 'ai-turns', 'abandon', 'autopilot']) expect(request('POST', `/game/matches/${match.id}/${suffix}`, {}, admin).status).toBe(404)
     expect(data<GameMatch[]>(request('GET', '/game/matches', undefined, admin))).toEqual([])
     match.state.board![0]![0] = 9
     expect(get(match).state.board![0]![0]).toBe(0)
@@ -128,8 +128,11 @@ describe('文字冒险统一路由与混合列表', () => {
 describe('能力、默认模型与输入契约', () => {
   it('catalog、match具有同一规则版本；模型按开放状态过滤并隐藏端点凭证', () => {
     const catalog = data<GameCatalog[]>(request('GET', '/game/catalog'))
-    expect(catalog.map((game) => game.type)).toEqual(['XIANGQI', 'GOMOKU', 'DOUDIZHU', 'AEROPLANE', 'MONOPOLY', 'ADVENTURE'])
-    for (const game of catalog) if (game.type !== 'ADVENTURE') expect(create(game.type).ruleVersion).toBe(game.ruleVersion)
+    expect(catalog.map((game) => game.type)).toEqual(['GOMOKU', 'DOUDIZHU', 'AEROPLANE', 'MONOPOLY', 'XIANGQI', 'GO', 'CHECKERS', 'WEREWOLF', 'ADVENTURE'])
+    for (const game of catalog) {
+      if (game.type === 'ADVENTURE' || !['GOMOKU', 'DOUDIZHU', 'AEROPLANE', 'MONOPOLY', 'XIANGQI'].includes(game.type)) continue
+      expect(create(game.type).ruleVersion).toBe(game.ruleVersion)
+    }
     expect(request('GET', '/game/catalog/UNKNOWN').status).toBe(404)
     const available = data<GameModel[]>(request('GET', '/game/models'))
     expect(available).toHaveLength(4)
@@ -294,6 +297,63 @@ describe('主动任务、计量与清理', () => {
     scenario('reset'); vi.runAllTimers()
     expect(get(other, admin).version).toBe(1)
     expect(data<GameMatch[]>(request('GET', '/game/matches'))).toEqual([])
+  })
+})
+
+describe('局内 AI 托管', () => {
+  const host = (match: GameMatch, body: unknown, token = player) => request('POST', `/game/matches/${match.id}/autopilot`, body, token)
+
+  it('未开启托管时人类回合不能创建任务；开启后由代打智能体执行并标记托管', () => {
+    let match = create('GOMOKU', 'HUMAN')
+    expect(request('POST', `/game/matches/${match.id}/ai-turns`, { expectedVersion: 0 }).status).toBe(409)
+    const view = data<GameMatch>(host(match, { expectedVersion: 0, enabled: true, agentId: 2 }))
+    expect(view).toMatchObject({ version: 0, autopilot: { enabled: true, id: 2, name: '模拟搭档' }, job: null, moves: [] })
+    expect(JSON.stringify(view)).not.toContain('textModelId')
+    expect(data<GameMatch>(request('POST', `/game/matches/${match.id}/autopilot`, { expectedVersion: 0, enabled: true, agentId: 2 })).autopilot).toEqual(view.autopilot)
+    expect(data<GameMatch>(request('POST', `/game/matches/${match.id}/ai-turns`, { expectedVersion: 0 })).job).toMatchObject({ phase: 'QUEUED', seat: 0, version: 0, autopilot: true })
+    vi.runAllTimers()
+    match = get(match)
+    expect(match.version).toBe(1)
+    expect(match.moves[0]).toMatchObject({ seat: 0, hosted: true, source: 'HYBRID' })
+    // 代打智能体自己的文本模型，而不是对手席位的配置。
+    expect(calls().map((call) => call.requestedModel)).toEqual(['simulated-thinking', 'simulated-decision'])
+  })
+
+  it('关闭托管取消在途任务且不落子；同回合不能重新开启，手动完成后才能再开', () => {
+    let match = create('GOMOKU', 'HUMAN')
+    data(host(match, { expectedVersion: 0, enabled: true }))
+    data(request('POST', `/game/matches/${match.id}/ai-turns`, { expectedVersion: 0 }))
+    vi.advanceTimersByTime(250)
+    expect(get(match).job?.phase).toBe('ANALYZING')
+    expect(data(host(match, { expectedVersion: 0, enabled: false }))).toMatchObject({ version: 0, autopilot: { enabled: false }, job: { phase: 'CANCELLED', autopilot: true } })
+    vi.runAllTimers()
+    expect(get(match).moves).toHaveLength(0)
+    expect(calls().find((call) => call.userName === 'mock-player')).toMatchObject({ status: 'CANCELLED' })
+    expect(host(match, { expectedVersion: 0, enabled: true }).status).toBe(409)
+    // 同版本的重复请求只返回已取消的原任务，不再次创建或计量。
+    expect(data<GameMatch>(request('POST', `/game/matches/${match.id}/ai-turns`, { expectedVersion: 0 })).job?.phase).toBe('CANCELLED')
+    match = act(match, { type: 'PLACE', row: 7, col: 7 })
+    expect(match.moves[0]!.hosted).toBeUndefined()
+    expect(data(host(match, { expectedVersion: 1, enabled: true })).autopilot?.enabled).toBe(true)
+  })
+
+  it('在途托管任务不能更换代打智能体，同代打者重复开启保持幂等', () => {
+    const match = create('GOMOKU', 'HUMAN')
+    data(host(match, { expectedVersion: 0, enabled: true, agentId: 2 }))
+    data(request('POST', `/game/matches/${match.id}/ai-turns`, { expectedVersion: 0 }))
+    expect(host(match, { expectedVersion: 0, enabled: true, agentId: 1 }).status).toBe(409)
+    expect(data(host(match, { expectedVersion: 0, enabled: true, agentId: 2 })).autopilot).toMatchObject({ enabled: true, id: 2 })
+    vi.runAllTimers()
+    expect(data(host(match, { expectedVersion: 1, enabled: true, agentId: 1 })).autopilot).toMatchObject({ enabled: true, id: 1 })
+  })
+
+  it('非法开关、越权代打智能体、旧版本与跨用户均拒绝', () => {
+    const match = create('GOMOKU', 'HUMAN')
+    const path = `/game/matches/${match.id}/autopilot`
+    for (const body of [{ expectedVersion: 0 }, { expectedVersion: 0, enabled: 'true' }, { expectedVersion: 0, enabled: true, agentId: 0 }, { enabled: true }]) expect(request('POST', path, body).status).toBe(400)
+    expect(request('POST', path, { expectedVersion: 0, enabled: true, agentId: 99 }).status).toBe(404)
+    expect(request('POST', path, { expectedVersion: 1, enabled: true }).status).toBe(409)
+    expect(get(match).autopilot).toBeNull()
   })
 })
 

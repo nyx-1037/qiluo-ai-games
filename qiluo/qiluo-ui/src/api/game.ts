@@ -6,6 +6,10 @@ import type { CreateMatch, GameAction, GameAgent, GameCatalog, GameMatch, GameMo
 
 /** 游戏请求独立处理真实 HTTP 状态与业务码，不让限流重试隐式创建付费任务。 */
 const client = axios.create({ baseURL: import.meta.env.VITE_APP_BASE_API, timeout: 30000 })
+/** silent 只关闭全局 Toast；HTTP 状态与错误对象照常抛给调用方（轮询自绘连接条）。 */
+export interface GameRequestConfig extends AxiosRequestConfig {
+  silent?: boolean
+}
 client.interceptors.request.use((config) => {
   const token = getToken()
   if (token) config.headers.Authorization = `Bearer ${token}`
@@ -15,17 +19,18 @@ function rejectRequest(error: unknown): Promise<never> {
   if (axios.isCancel(error)) return Promise.reject(error)
   const message = gameErrorText(error)
   const status = (error as { response?: { status?: number } })?.response?.status
+  const config = (error as { config?: GameRequestConfig })?.config
   if (status === 401) {
     removeToken()
     if (location.pathname !== '/login') location.assign(`/login?redirect=${encodeURIComponent(location.pathname + location.search)}`)
   }
-  window.$message?.error(message)
+  if (config?.silent !== true) window.$message?.error(message)
   return Promise.reject(error)
 }
 client.interceptors.response.use((response) => {
   const body = response.data as ApiResponse<unknown>
   if (body.code !== 200) {
-    return rejectRequest(Object.assign(new Error(body.msg || '请求失败'), { response: { status: body.code } }))
+    return rejectRequest(Object.assign(new Error(body.msg || '请求失败'), { response: { status: body.code }, config: response.config }))
   }
   return response
 }, rejectRequest)
@@ -65,10 +70,12 @@ export const createMatch = (data: CreateMatch, signal?: AbortSignal) => matchRes
   reasoningEffort: data.reasoningEffort ?? '', thinkingEnabled: data.thinkingEnabled,
   variant: data.variant ?? '',
 }, { signal }))
-export const getMatch = (id: string, signal?: AbortSignal) => matchResponse(gameRequest.get<ApiResponse<GameMatch>>(path(id), { signal }))
-export const getMatchUpdates = (id: string, afterSeq: number, signal?: AbortSignal) => matchResponse(gameRequest.get<ApiResponse<GameMatch>>(`${path(id)}/updates`, { params: { afterSeq }, signal }))
-export const submitAction = (id: string, data: { commandId: string; expectedVersion: number; action: GameAction }, signal?: AbortSignal) => matchResponse(gameRequest.post<ApiResponse<GameMatch>>(`${path(id)}/actions`, data, { signal }))
-export const requestAiTurn = (id: string, expectedVersion: number, signal?: AbortSignal) => matchResponse(gameRequest.post<ApiResponse<GameMatch>>(`${path(id)}/ai-turns`, { expectedVersion }, { signal }))
+export const getMatch = (id: string, signal?: AbortSignal, config: GameRequestConfig = {}) => matchResponse(gameRequest.get<ApiResponse<GameMatch>>(path(id), { ...config, signal }))
+export const getMatchUpdates = (id: string, afterSeq: number, signal?: AbortSignal, config: GameRequestConfig = {}) => matchResponse(gameRequest.get<ApiResponse<GameMatch>>(`${path(id)}/updates`, { ...config, params: { afterSeq }, signal }))
+export const submitAction = (id: string, data: { commandId: string; expectedVersion: number; action: GameAction }, signal?: AbortSignal, config: GameRequestConfig = {}) => matchResponse(gameRequest.post<ApiResponse<GameMatch>>(`${path(id)}/actions`, data, { ...config, signal }))
+export const requestAiTurn = (id: string, expectedVersion: number, signal?: AbortSignal, config: GameRequestConfig = {}) => matchResponse(gameRequest.post<ApiResponse<GameMatch>>(`${path(id)}/ai-turns`, { expectedVersion }, { ...config, signal }))
+/** 托管开关由服务端按版本守卫且天然幂等：只发送契约字段，不携带命令编号。 */
+export const setAutopilot = (id: string, data: { expectedVersion: number; enabled: boolean; agentId?: number }, signal?: AbortSignal) => matchResponse(gameRequest.post<ApiResponse<GameMatch>>(`${path(id)}/autopilot`, data, { signal }))
 export const changeMatchSettings = (id: string, data: MatchSettings, signal?: AbortSignal) => matchResponse(gameRequest.post<ApiResponse<GameMatch>>(`${path(id)}/settings`, {
   commandId: data.commandId, expectedVersion: data.expectedVersion, mode: data.mode,
   reasoningEffort: data.reasoningEffort ?? '', thinkingEnabled: data.thinkingEnabled,
@@ -83,6 +90,13 @@ export function gameData<T>(response: ApiResponse<T>): T {
   return response.data
 }
 
+/** 业务码错误只有 message；真实 HTTP 错误需从响应体读取服务端原文。 */
+function serverErrorText(error: unknown): string {
+  const msg = (error as { response?: { data?: { msg?: unknown } } })?.response?.data?.msg
+  if (typeof msg === 'string' && msg) return msg
+  return error instanceof Error ? error.message : ''
+}
+
 /** 页面保留可重试提示，认证跳转由统一拦截器处理。 */
 export function gameErrorText(error: unknown): string {
   const failure = error as { response?: { status?: number }; code?: string } | null
@@ -91,7 +105,11 @@ export function gameErrorText(error: unknown): string {
   if (status === 403) return '没有执行此操作的权限，请返回已授权的页面'
   if (status === 404) return '记录不存在或已清理，请返回列表刷新'
   if (status === 409) return '对局或配置已变化，请同步最新状态；在途任务或飞机移动完成后再试'
-  if (status === 429) return '请求过于频繁或额度不足，请稍后重试'
+  if (status === 429) return '请求过于频繁，正在自动重试'
+  if (status === 423) {
+    const minutes = /(\d+)\s*分钟/.exec(serverErrorText(error))
+    return minutes ? `访问受限，约 ${minutes[1]} 分钟后恢复` : '访问受限，正在等待限制解除'
+  }
   if (status && status >= 500 && status < 600) return '系统暂时繁忙，请稍后同步重试'
   if (failure?.code === 'ERR_NETWORK') return '网络连接中断，请先同步状态，未确认的操作请勿重复提交'
   if (failure?.code === 'ECONNABORTED' || failure?.code === 'ETIMEDOUT') return '请求超时，操作结果尚未确认，请先同步最新状态'

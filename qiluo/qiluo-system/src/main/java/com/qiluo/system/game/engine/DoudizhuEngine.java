@@ -18,8 +18,10 @@ import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.node.ArrayNode;
 import com.fasterxml.jackson.databind.node.ObjectNode;
 import java.util.ArrayList;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
+import java.util.Map;
 import java.util.SplittableRandom;
 
 /**
@@ -308,5 +310,30 @@ public final class DoudizhuEngine implements GameEngine {
     } else {
       state.put("turn", (seat + 1) % 3);
     }
+  }
+
+  /** 地主胜则地主 WIN、两名农民共 LOSS；农民胜则两名农民共 WIN、地主 LOSS。 */
+  @Override
+  public Map<Integer, String> outcomes(ObjectNode state, int seats) {
+    int landlord = state.path("landlord").asInt(-1);
+    int winner = state.path("winner").asInt(-1);
+    Map<Integer, String> result = new LinkedHashMap<>();
+    for (int seat = 0; seat < seats; seat++) {
+      boolean landlordSide = seat == landlord;
+      boolean won = winner == landlord ? landlordSide : !landlordSide && winner >= 0;
+      result.put(seat, won ? "WIN" : "LOSS");
+    }
+    return result;
+  }
+
+  /** 地主与农民是两个阵营；同阵营的两名农民之间不转移积分。 */
+  @Override
+  public List<String> sides(ObjectNode state, int seats) {
+    int landlord = state.path("landlord").asInt(-1);
+    List<String> result = new ArrayList<>(seats);
+    for (int seat = 0; seat < seats; seat++) {
+      result.add(seat == landlord ? "LANDLORD" : "FARMER");
+    }
+    return result;
   }
 }

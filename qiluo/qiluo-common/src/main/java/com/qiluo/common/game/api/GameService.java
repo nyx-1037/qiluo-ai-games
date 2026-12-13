@@ -16,6 +16,7 @@ public interface GameService {
   ObjectNode match(long owner, String id);
   ObjectNode act(long owner, String id, Command input);
   ObjectNode requestAi(long owner, String id, long version);
+  ObjectNode autopilot(long owner, String id, Autopilot input);
   ObjectNode settings(long owner, String id, Settings input);
   ObjectNode abandon(long owner, String id);
   ObjectNode replay(long owner, String id);

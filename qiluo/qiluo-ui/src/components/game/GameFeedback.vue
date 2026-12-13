@@ -13,4 +13,6 @@ defineEmits<{ retry: [] }>()
     <n-skeleton text :repeat="3" /><n-skeleton :height="180" :sharp="false" />
   </div>
   <n-empty v-else-if="empty && !error" class="ql-empty" :description="emptyText || '这里还没有记录'" />
+  <!-- 空态下一步按钮（创建房间、清除筛选等）；不使用默认插槽时保持原样。 -->
+  <slot v-if="empty && !error && !loading" />
 </template>

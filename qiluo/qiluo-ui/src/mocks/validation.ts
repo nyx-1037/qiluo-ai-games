@@ -1,9 +1,12 @@
 import type { AiMode, CreateMatch, GameAgent, GameModel, ReasoningEffort } from '../types/game'
+import type { AiFillRequest, CreateRoomRequest, JoinRoomRequest, QueueRequest, ReadyRequest } from '../types/lobby'
 import { catalog } from './fixtures'
 import { command, ensure, integer, MockError, object, text } from './protocol'
 
 const effortValues = ['none', 'minimal', 'low', 'medium', 'high']
 const effort = (value: unknown) => value == null || value === '' || (typeof value === 'string' && effortValues.includes(value))
+const keys = (data: Record<string, unknown>, allowed: string[]) => ensure(Object.keys(data).every((key) => allowed.includes(key)), '请求包含不允许的字段')
+const variantValue = (value: unknown) => value == null || (typeof value === 'string' && /^[a-zA-Z0-9_-]{0,16}$/.test(value))
 
 export function agentInput(input: unknown): GameAgent {
   const data = object(input)
@@ -34,6 +37,52 @@ export function createInput(input: unknown): CreateMatch {
   ensure(Array.isArray(data.agents) && data.agents.length >= game.minAi && data.agents.length <= game.maxAi, '智能体席位数量不合法')
   ensure(['HUMAN', 'AI', 'RANDOM'].includes(String(data.firstPlayer)), '先手设置不合法')
   return { commandId: command(data.commandId), gameType: game.type, agents: data.agents.map(agentInput), firstPlayer: data.firstPlayer as CreateMatch['firstPlayer'], ...settingsInput(data) }
+}
+
+/** 建房：严格键集 + 枚举/人数/变体形状校验；是否开放联机由大厅按目录元数据裁决。 */
+export function createRoomInput(input: unknown): CreateRoomRequest {
+  const data = object(input)
+  keys(data, ['gameType', 'visibility', 'players', 'variant', 'aiFill'])
+  const game = catalog.find((item) => item.type === data.gameType)
+  ensure(game && game.type !== 'ADVENTURE', '未知游戏类型')
+  ensure(data.visibility === 'PUBLIC' || data.visibility === 'PRIVATE', '房间可见性不合法')
+  ensure(data.players == null || integer(data.players, 2, 8), '该游戏不支持该人数联机')
+  ensure(variantValue(data.variant), '不支持的游戏变体')
+  ensure(data.aiFill == null || typeof data.aiFill === 'boolean', 'AI 补位开关不合法')
+  return { gameType: game.type as CreateRoomRequest['gameType'], visibility: data.visibility, players: data.players as number | undefined,
+    variant: data.variant as string | undefined, aiFill: data.aiFill === true }
+}
+
+/** 房间号必须是字符串，保留前导 0；数字、空格、长度不符一律拒绝。 */
+export function joinRoomInput(input: unknown): JoinRoomRequest {
+  const data = object(input)
+  keys(data, ['code'])
+  ensure(typeof data.code === 'string' && /^\d{6}$/.test(data.code), '房间号须为 6 位数字')
+  return { code: data.code }
+}
+
+export function readyInput(input: unknown): ReadyRequest {
+  const data = object(input)
+  keys(data, ['ready'])
+  ensure(data.ready == null || typeof data.ready === 'boolean', '准备状态不合法')
+  return { ready: data.ready === true }
+}
+
+export function aiFillInput(input: unknown): AiFillRequest {
+  const data = object(input)
+  keys(data, ['enabled'])
+  ensure(data.enabled == null || typeof data.enabled === 'boolean', 'AI 补位开关不合法')
+  return { enabled: data.enabled === true }
+}
+
+export function queueInput(input: unknown): QueueRequest {
+  const data = object(input)
+  keys(data, ['gameType', 'variant', 'players'])
+  const game = catalog.find((item) => item.type === data.gameType)
+  ensure(game && game.type !== 'ADVENTURE', '未知游戏类型')
+  ensure(variantValue(data.variant), '不支持的游戏变体')
+  ensure(data.players == null || integer(data.players, 2, 8), '该游戏不支持该人数联机')
+  return { gameType: game.type as QueueRequest['gameType'], variant: data.variant as string | undefined, players: data.players as number | undefined }
 }
 
 /** 永远丢弃输入凭证正文，只保留是否配置的模拟标志。 */

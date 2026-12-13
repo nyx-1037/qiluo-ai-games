@@ -104,7 +104,8 @@ async function start() {
 
 <template>
   <main class="ql-game-page">
-    <header class="ql-page-heading"><div><router-link to="/game/plaza" class="ql-back">← 游戏广场</router-link><h1>准备一场好对局</h1><p>每个席位，都是一个有自己风格的搭档。</p></div><n-tag v-if="isMock" type="warning">模拟环境 / 模拟 AI</n-tag></header>
+    <header class="ql-page-heading"><div><router-link to="/game/plaza" class="ql-back">← 游戏广场</router-link><h1>准备一场好对局</h1><p>每个席位，都是一个有自己风格的搭档。</p></div><nav class="ql-actions" aria-label="联机入口"><router-link v-if="catalog?.multiplayer?.available" class="ql-link-button" :to="{ path: '/game/lobby', query: { game: catalog.type } }">联机对战</router-link><router-link v-if="catalog?.multiplayer?.ranked" class="ql-link-button" :to="{ path: '/game/leaderboard', query: { game: catalog.type } }">排行榜</router-link><n-tag v-if="isMock" type="warning">模拟环境 / 模拟 AI</n-tag></nav></header>
+    <p v-if="catalog?.multiplayer && !catalog.multiplayer.available" class="ql-muted">多人对战暂未开放：{{ catalog.multiplayer.reason || '暂不支持联机' }}</p>
     <game-feedback :loading="loading" :error="error" @retry="reload" />
     <div v-if="catalog && !loading" class="ql-detail-layout">
       <aside class="ql-panel ql-rules"><monopoly-city v-if="catalog.type === 'MONOPOLY'" cover /><game-artwork v-else :type="catalog.type" /><div class="ql-panel-body"><div class="ql-eyebrow">游戏规则</div><h2>{{ catalog.name }}</h2><p>{{ catalog.description }}</p><p class="ql-muted">规则版本：{{ catalog.ruleVersion }}</p><div class="ql-card-meta"><span>{{ catalog.players }}</span><span>{{ catalog.duration }}</span></div><ol><li v-for="rule in catalog.rules" :key="rule">{{ rule }}</li></ol><n-alert type="info" :show-icon="false">无模型也能开局。模型编号留空使用管理员默认配置；没有可用默认模型、异常或额度不足时，本地规则策略接管。</n-alert></div></aside>

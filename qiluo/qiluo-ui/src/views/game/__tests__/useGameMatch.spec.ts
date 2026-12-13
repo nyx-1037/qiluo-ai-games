@@ -1,11 +1,11 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { createRenderer, defineComponent, h, KeepAlive, nextTick, ref } from 'vue'
 import { useGameMatch } from '@/composables/useGameMatch'
-import type { GameMatch, GameMove, MatchPreferences } from '@/types/game'
+import type { AutopilotView, GameMatch, GameMove, MatchPreferences } from '@/types/game'
 import type { ApiResponse } from '@/types/api'
 
 const api = vi.hoisted(() => ({
-  getMatch: vi.fn(), getMatchUpdates: vi.fn(), requestAiTurn: vi.fn(), submitAction: vi.fn(), abandonMatch: vi.fn(), changeMatchSettings: vi.fn(),
+  getMatch: vi.fn(), getMatchUpdates: vi.fn(), requestAiTurn: vi.fn(), submitAction: vi.fn(), abandonMatch: vi.fn(), changeMatchSettings: vi.fn(), setAutopilot: vi.fn(),
 }))
 // 使用真实响应和错误处理函数，但不发起 HTTP 请求。
 vi.mock('@/api/game', async (importOriginal) => ({
@@ -79,6 +79,7 @@ beforeEach(() => {
   api.getMatchUpdates.mockResolvedValue(response(pending(makeMatch())))
   api.requestAiTurn.mockResolvedValue(response(pending(makeMatch())))
   api.changeMatchSettings.mockResolvedValue(response({ ...makeMatch(1, 2), ...preferences }))
+  api.setAutopilot.mockResolvedValue(response(makeMatch()))
 })
 afterEach(() => {
   unmount?.()
@@ -111,11 +112,11 @@ describe('可见且激活的对局串行请求链', () => {
     await vi.advanceTimersByTimeAsync(1)
     expect(api.requestAiTurn).toHaveBeenCalledTimes(1)
     await vi.advanceTimersByTimeAsync(2000)
-    expect(api.getMatchUpdates).toHaveBeenCalledWith('match-a', 1, expect.any(AbortSignal))
+    expect(api.getMatchUpdates).toHaveBeenCalledWith('match-a', 1, expect.any(AbortSignal), expect.objectContaining({ silent: true, timeout: 8000 }))
     expect(state.match.value?.moves.map((item) => item.seq)).toEqual([1, 2])
     expect(api.requestAiTurn).toHaveBeenCalledTimes(1)
     await vi.advanceTimersByTimeAsync(2000)
-    expect(api.requestAiTurn).toHaveBeenLastCalledWith('match-a', 2, expect.any(AbortSignal))
+    expect(api.requestAiTurn).toHaveBeenLastCalledWith('match-a', 2, expect.any(AbortSignal), expect.objectContaining({ silent: true, timeout: 8000 }))
   })
 
   it('同一局面已确认的 POST 不重复提交', async () => {
@@ -161,7 +162,7 @@ describe('可见且激活的对局串行请求链', () => {
     await flush()
     expect(api.getMatch).toHaveBeenCalledTimes(2)
     await vi.advanceTimersByTimeAsync(2000)
-    expect(api.requestAiTurn).toHaveBeenLastCalledWith('match-a', 1, expect.any(AbortSignal))
+    expect(api.requestAiTurn).toHaveBeenLastCalledWith('match-a', 1, expect.any(AbortSignal), expect.objectContaining({ silent: true, timeout: 8000 }))
   })
 
   it('可见性事件不唤醒失活的缓存页面', async () => {
@@ -282,7 +283,7 @@ describe('可见且激活的对局串行请求链', () => {
     expect(api.getMatch).toHaveBeenCalledTimes(2)
     expect(api.requestAiTurn).toHaveBeenCalledTimes(1)
     await vi.advanceTimersByTimeAsync(2000)
-    expect(api.requestAiTurn).toHaveBeenLastCalledWith('match-a', 1, expect.any(AbortSignal))
+    expect(api.requestAiTurn).toHaveBeenLastCalledWith('match-a', 1, expect.any(AbortSignal), expect.objectContaining({ silent: true, timeout: 8000 }))
   })
 
   it('重新授权不唤醒失活或隐藏页面', async () => {
@@ -368,19 +369,105 @@ describe('可见且激活的对局串行请求链', () => {
     expect(api.requestAiTurn).not.toHaveBeenCalled()
   })
 
-  it('HTTP 错误持久展示，仅显式同步后恢复请求', async () => {
-    api.getMatchUpdates.mockRejectedValue({ response: { status: 500 } })
+  // 语义变化（网络错误自动重连）：5xx 归入瞬时故障，页面显示连接条并按退避自动重试，不再停链要求手动同步。
+  it('瞬时故障自动退避重试，恢复后自动续上并清除连接提示', async () => {
+    api.getMatchUpdates.mockRejectedValueOnce({ response: { status: 500 } }).mockRejectedValueOnce({ code: 'ERR_NETWORK' }).mockResolvedValue(response(makeMatch(2, 2)))
     api.getMatch.mockResolvedValue(response(pending(makeMatch())))
     mount()
     await flush()
     await vi.advanceTimersByTimeAsync(2000)
-    expect(state.error.value).toContain('系统暂时繁忙')
+    expect(state.connection.value?.kind).toBe('network')
+    expect(state.error.value).toBe('')
+    await vi.advanceTimersByTimeAsync(2000)
+    expect(api.getMatchUpdates).toHaveBeenCalledTimes(2)
+    expect(state.connection.value?.retryInSeconds).toBe(4)
+    await vi.advanceTimersByTimeAsync(4000)
+    expect(api.getMatchUpdates).toHaveBeenCalledTimes(3)
+    expect(state.connection.value).toBeUndefined()
+    expect(state.error.value).toBe('')
+  })
+})
+
+describe('AI 托管', () => {
+  const host: AutopilotView = { enabled: true, id: 3, name: '托管测试', avatar: 'calm', personality: '耐心' }
+  const hosted = (match: GameMatch): GameMatch => ({ ...match, autopilot: host })
+  const hostedJob = (match: GameMatch): GameMatch => ({ ...hosted(match), job: { id: 'host-job', phase: 'ANALYZING', source: '', message: '', elapsedMs: 0, startedAt: new Date().toISOString(), seat: match.humanSeat, version: match.version, autopilot: true } })
+
+  it('开启托管后人类回合发起托管任务，托管期间棋盘不可手动操作', async () => {
+    api.getMatch.mockResolvedValue(response(hosted(makeMatch(0))))
+    api.requestAiTurn.mockResolvedValue(response(hostedJob(makeMatch(0))))
+    api.getMatchUpdates.mockResolvedValue(response(hostedJob(makeMatch(0))))
+    mount()
+    await flush()
+    expect(state.autopilot.value).toBe(true)
+    expect(state.canAct.value).toBe(false)
+    expect(await state.act({ type: 'PASS' })).toBe(false)
+    expect(api.submitAction).not.toHaveBeenCalled()
+    await vi.advanceTimersByTimeAsync(2000)
+    expect(api.requestAiTurn).toHaveBeenCalledWith('match-a', 1, expect.any(AbortSignal), expect.objectContaining({ silent: true, timeout: 8000 }))
+    await vi.advanceTimersByTimeAsync(2000)
+    expect(api.getMatchUpdates).toHaveBeenCalledWith('match-a', 1, expect.any(AbortSignal), expect.objectContaining({ silent: true, timeout: 8000 }))
+    expect(api.requestAiTurn).toHaveBeenCalledTimes(1)
+  })
+
+  it('托管回合同样只在可见页面推进，恢复后先同步再继续', async () => {
+    api.getMatch.mockResolvedValue(response(hosted(makeMatch(0))))
+    mount()
+    await flush()
+    hide(true)
+    await vi.advanceTimersByTimeAsync(10000)
+    expect(api.requestAiTurn).not.toHaveBeenCalled()
+    hide(false)
+    await flush()
+    expect(api.getMatch).toHaveBeenCalledTimes(2)
+    await vi.advanceTimersByTimeAsync(2000)
+    expect(api.requestAiTurn).toHaveBeenCalledTimes(1)
+  })
+
+  it('开启托管携带当前版本与代打智能体，并立即发起托管回合', async () => {
+    api.getMatch.mockResolvedValue(response(makeMatch(0)))
+    api.setAutopilot.mockResolvedValue(response(hosted(makeMatch(0))))
+    api.requestAiTurn.mockResolvedValue(response(hostedJob(makeMatch(0))))
+    mount()
+    await flush()
+    await vi.advanceTimersByTimeAsync(10000)
+    expect(api.requestAiTurn).not.toHaveBeenCalled()
+    expect(await state.autopilotToggle(true, 3)).toBe(true)
+    expect(api.setAutopilot).toHaveBeenCalledWith('match-a', { expectedVersion: 1, enabled: true, agentId: 3 }, expect.any(AbortSignal))
+    expect(state.canAct.value).toBe(false)
+    await vi.advanceTimersByTimeAsync(2000)
+    expect(api.requestAiTurn).toHaveBeenCalledTimes(1)
+  })
+
+  it('立即接管停止托管轮询，玩家可手动操作且不再创建任务', async () => {
+    api.getMatch.mockResolvedValue(response(hostedJob(makeMatch(0))))
+    api.getMatchUpdates.mockResolvedValue(response(hostedJob(makeMatch(0))))
+    api.setAutopilot.mockResolvedValue(response({ ...makeMatch(0), autopilot: { ...host, enabled: false }, job: { ...hostedJob(makeMatch(0)).job!, phase: 'CANCELLED' } }))
+    api.submitAction.mockResolvedValue(response(makeMatch(1, 2)))
+    mount()
+    await flush()
+    await vi.advanceTimersByTimeAsync(2000)
+    expect(api.getMatchUpdates).toHaveBeenCalledTimes(1)
+    expect(await state.autopilotToggle(false)).toBe(true)
+    expect(api.setAutopilot).toHaveBeenCalledWith('match-a', { expectedVersion: 1, enabled: false }, expect.any(AbortSignal))
+    expect(state.autopilot.value).toBe(false)
+    expect(state.canAct.value).toBe(true)
     await vi.advanceTimersByTimeAsync(10000)
     expect(api.getMatchUpdates).toHaveBeenCalledTimes(1)
-    api.getMatch.mockResolvedValue(response(makeMatch(0, 2)))
-    await state.refresh()
+    expect(api.requestAiTurn).not.toHaveBeenCalled()
+    expect(await state.act({ type: 'PASS' })).toBe(true)
+  })
+
+  it('托管开关被服务端拒绝时只提示，不中断轮询链', async () => {
+    api.getMatch.mockResolvedValue(response(hosted(makeMatch(0))))
+    api.setAutopilot.mockRejectedValue({ response: { status: 409 } })
+    mount()
+    await flush()
+    expect(await state.autopilotToggle(false)).toBe(false)
     expect(state.error.value).toBe('')
-    expect(state.canAct.value).toBe(true)
+    expect(state.submitting.value).toBe(false)
+    await vi.advanceTimersByTimeAsync(2000)
+    expect(api.requestAiTurn).toHaveBeenCalledTimes(1)
   })
 })
 
@@ -508,7 +595,7 @@ describe('回合边界设置', () => {
     mount(true, true)
     await flush()
     await vi.advanceTimersByTimeAsync(2000)
-    expect(api.getMatchUpdates).toHaveBeenCalledWith('match-a', 103, expect.any(AbortSignal))
+    expect(api.getMatchUpdates).toHaveBeenCalledWith('match-a', 103, expect.any(AbortSignal), expect.objectContaining({ silent: true, timeout: 8000 }))
     expect(state.match.value?.moves.map((entry) => entry.seq)).toEqual([101, 104])
   })
 })

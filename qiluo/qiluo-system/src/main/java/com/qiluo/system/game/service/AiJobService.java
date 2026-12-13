@@ -11,6 +11,7 @@ import com.qiluo.system.game.domain.GameRows.Job;
 import com.qiluo.system.game.domain.GameRows.Match;
 import com.qiluo.system.game.domain.GameRows.Usage;
 import com.qiluo.system.game.engine.GameEngines;
+import com.qiluo.system.game.lobby.MatchSettlement;
 import com.qiluo.system.game.mapper.GameMapper;
 import java.time.Clock;
 import java.time.Duration;
@@ -37,19 +38,22 @@ public class AiJobService {
   private final AiBillingService billing;
   private final GameModelServiceImpl models;
   private final AiDecisionService decisions;
+  private final MatchSettlement settlement;
   private final TransactionTemplate tx;
   private final Executor executor;
   private final Clock clock;
   private final AdventureJobService adventures;
 
   public AiJobService(GameMapper mapper, MatchStore store, AiBillingService billing,
-      GameModelServiceImpl models, AiDecisionService decisions, TransactionTemplate tx,
-      @Qualifier("gameAiExecutor") Executor executor, Clock clock, AdventureJobService adventures) {
+      GameModelServiceImpl models, AiDecisionService decisions, MatchSettlement settlement,
+      TransactionTemplate tx, @Qualifier("gameAiExecutor") Executor executor, Clock clock,
+      AdventureJobService adventures) {
     this.mapper = mapper;
     this.store = store;
     this.billing = billing;
     this.models = models;
     this.decisions = decisions;
+    this.settlement = settlement;
     this.tx = tx;
     this.executor = executor;
     this.clock = clock;
@@ -90,20 +94,25 @@ public class AiJobService {
     Usage usage = quotaUnavailable ? null : billing.lock(owner, LocalDate.now(clock));
     Match match = store.owned(owner, id, true);
     require(!"ADVENTURE".equals(match.gameType), 409, "请使用冒险专用接口");
+    // 多人联机一律走同步本地策略，不建任务、不计费、不占额度。
+    require(!"MULTI".equals(MatchStore.arena(match)), 409, "多人对局不支持 AI 任务");
     // 已执行的重复请求仍返回原任务，不能因为版本推进再次收费。
     Job existing = mapper.latestJob(id);
     if (existing != null && existing.version == version) {
       return new Prepared(existing, false);
     }
     store.active(match, version);
-    require(!store.humanTurn(match), 409, "当前不是 AI 回合");
+    ObjectNode snapshot = read(match.payload);
+    int seat = snapshot.path("state").path("turn").asInt();
+    // 人类回合只有在玩家开启托管后才允许创建任务，且只能由托管代打智能体执行。
+    boolean hosted = seat == snapshot.path("humanSeat").asInt();
+    require(!hosted || snapshot.path("autopilot").path("enabled").asBoolean(),
+        409, "当前不是 AI 回合");
     ObjectNode limits = quotaUnavailable ? object().put("concurrency", 1) : billing.limits();
     require(billing.active(owner) < limits.path("concurrency").asInt(),
         GameException.QUEUED, "已有在途 AI 回合或模型测试，请等待其结束");
-    ObjectNode snapshot = read(match.payload);
-    int seat = snapshot.path("state").path("turn").asInt();
     ObjectNode configurations = quotaUnavailable ? object()
-        : models.snapshot(snapshot.path("agentsBySeat").path(seat), snapshot);
+        : models.snapshot(actor(snapshot, seat, hosted), snapshot);
     String mode = snapshot.path("mode").asText();
     if ("TEXT_ONLY".equals(mode)) {
       configurations.remove("DECISION");
@@ -143,9 +152,18 @@ public class AiJobService {
         .put("usageDate", usageDate.toString()).put("message", reason);
     payload.set("models", configurations);
     payload.set("snapshot", snapshot);
+    if (hosted) {
+      payload.put("autopilot", true);
+    }
     job.payload = payload.toString();
     require(mapper.insertJob(job) == 1, 409, "任务创建冲突");
     return new Prepared(job, true);
+  }
+
+  /** 决策主体：托管任务沿用开启时快照进对局的代打智能体，绝不读取对手席位配置。 */
+  private static JsonNode actor(ObjectNode snapshot, int seat, boolean hosted) {
+    return hosted ? snapshot.path("autopilot").path("agent")
+        : snapshot.path("agentsBySeat").path(seat);
   }
 
   public void run(String id) {
@@ -164,7 +182,7 @@ public class AiJobService {
       ObjectNode configs = (ObjectNode) payload.get("models");
       AiDecisionService.Decision decision = decisions.decide(
           GameEngines.get(state.path("type").asText()), state, job.seat,
-          snapshot.path("agentsBySeat").path(job.seat), snapshot, configs,
+          actor(snapshot, job.seat, MatchStore.hosted(job)), snapshot, configs,
           (kind, config, context) -> invoke(job, kind, config, context));
       if ("LOCAL".equals(decision.source()) && configs.isEmpty()) {
         decision = new AiDecisionService.Decision(decision.action(), "LOCAL",
@@ -207,10 +225,23 @@ public class AiJobService {
     }
     ObjectNode snapshot = (ObjectNode) read(job.payload).get("snapshot");
     ObjectNode state = (ObjectNode) snapshot.get("state");
-    JsonNode agent = snapshot.path("agentsBySeat").path(job.seat);
+    JsonNode agent = actor(snapshot, job.seat, MatchStore.hosted(job));
     ObjectNode local = GameEngines.get(state.path("type").asText()).chooseLocal(state, job.seat,
         agent.path("personality").asText(), agent.path("difficulty").asInt(3));
     finish(job, new AiDecisionService.Decision(local, "LOCAL", message, object()), true);
+  }
+
+  /** 调用方已按 owner → 账本 → 对局 → 任务顺序持锁；只退还未发起的预留，迟到答案由 finish 丢弃。 */
+  public void cancelLocked(Job job, String message) {
+    if (!MatchStore.isActive(job)) {
+      return;
+    }
+    ObjectNode payload = read(job.payload).put("source", "LOCAL").put("message", message);
+    billing.release(job, payload);
+    payload.remove(List.of("models", "snapshot"));
+    job.phase = "CANCELLED";
+    job.payload = payload.toString();
+    require(mapper.updateJob(job) == 1, 409, "托管任务取消冲突");
   }
 
   private void finish(Job original, AiDecisionService.Decision decision, boolean recovery) {
@@ -232,8 +263,9 @@ public class AiJobService {
       if (current && (recovery || !expired)) {
         ObjectNode diagnostics = decision.diagnostics().deepCopy();
         diagnostics.put("source", decision.source()).put("reason", decision.message());
-        store.apply(match, job.seat, decision.action(), "@ai-" + job.id,
-            decision.source(), diagnostics);
+        // 所有可能终局的写操作都走结算入口：AI 落子也可能直接结束对局。
+        settlement.apply(match, job.seat, decision.action(), decision.source(),
+            "@ai-" + job.id, diagnostics);
         job.phase = "LOCAL".equals(decision.source()) ? "FALLBACK" : "COMPLETED";
         payload.put("source", decision.source()).put("message", decision.message());
       } else if (current) {

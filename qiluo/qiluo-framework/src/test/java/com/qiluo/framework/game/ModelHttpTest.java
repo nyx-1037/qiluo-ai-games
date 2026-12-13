@@ -243,6 +243,26 @@ class ModelHttpTest {
     assertFalse(requests.get(0).path("state").has("candidates"));
   }
 
+  @ParameterizedTest
+  @ValueSource(strings = {"TEXT", "DECISION"})
+  void Call_HostedContext_DeclaresDelegationInFixedInstructionOnly(String kind) {
+    gateway.call(config(kind), "env:QILUO_GAME_MODEL_TEST", context().put("autopilot", true),
+        Duration.ofSeconds(3));
+    gateway.call(config(kind), "env:QILUO_GAME_MODEL_TEST", context(), Duration.ofSeconds(3));
+    assertTrue(instruction(requests.get(0), kind).contains("代替玩家托管其席位"));
+    assertTrue(instruction(requests.get(0), kind).contains("只能使用该席位可见的信息与合法候选"));
+    // 普通回合（含对手席位）的固定指令与请求体都不出现托管声明。
+    assertFalse(instruction(requests.get(1), kind).contains("托管"));
+    assertFalse(requests.get(1).toString().contains("autopilot"));
+    assertEquals(2, hits.get());
+  }
+
+  private static String instruction(ObjectNode request, String kind) {
+    return kind.equals("TEXT")
+        ? request.path("messages").path(0).path("content").asText()
+        : request.path("questions").path("action").path("instructions").asText();
+  }
+
   @Test
   void Call_SystemOneBadProbability_Rejects() {
     malformedProbability = true;

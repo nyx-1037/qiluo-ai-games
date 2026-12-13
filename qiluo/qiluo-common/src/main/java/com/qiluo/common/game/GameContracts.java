@@ -62,6 +62,12 @@ public final class GameContracts {
 
   public record Turn(@NotNull @PositiveOrZero Long expectedVersion) {}
 
+  /** 托管开关以版本守卫且天然幂等：同状态重复提交不重复写入，因此不需要命令编号。 */
+  public record Autopilot(
+      @NotNull @PositiveOrZero Long expectedVersion,
+      boolean enabled,
+      @Positive Long agentId) {}
+
   public record Settings(
       @NotBlank @Pattern(regexp = "[a-zA-Z0-9_-]{1,64}") String commandId,
       @NotNull @PositiveOrZero Long expectedVersion,

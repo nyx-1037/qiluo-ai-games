@@ -2,6 +2,7 @@ import { computed, getCurrentInstance, onActivated, onBeforeUnmount, onDeactivat
 import { useRoute } from 'vue-router'
 import { gameErrorText } from '@/api/game'
 import { useUserStore } from '@/stores/user'
+import type { Arena, EndReason, Outcome, UnratedReason } from '@/types/lobby'
 import type { GameAgent, GameModel, GameQuota, GameReplay, GameType, ReasoningEffort } from '@/types/game'
 
 export const gameNames: Record<GameType | 'ADVENTURE', string> = { GOMOKU: '五子棋', DOUDIZHU: '斗地主', AEROPLANE: '飞行棋', MONOPOLY: '海湾大富翁', XIANGQI: '中国象棋', GO: '围棋', CHECKERS: '跳棋', WEREWOLF: 'AI 狼人杀', ADVENTURE: '文字冒险' }
@@ -60,7 +61,7 @@ export function replayTimeline(replay: GameReplay) {
     return { ...event, frameIndex }
   })
 }
-export const eventNames = { INITIAL: '开局', ACTION: '动作', SETTINGS: '配置变更', ABANDON: '放弃对局' }
+export const eventNames = { INITIAL: '开局', ACTION: '动作', SETTINGS: '配置变更', ABANDON: '放弃对局', FINISH: '对局结束' }
 
 /** 同时支持复用动态路由和按路径缓存的页面实例。 */
 export function useGameRoute(parameter = '') {
@@ -181,3 +182,76 @@ export function useDebouncedQuery(input: Ref<string>) {
   onBeforeUnmount(clear)
   return query
 }
+
+/* ---------- 联机大厅 / 排行榜 / 对局记录（以下均为追加导出，不改动上方既有签名） ---------- */
+
+export const outcomeNames: Record<Outcome, string> = { WIN: '胜', LOSS: '负', DRAW: '和', UNFINISHED: '未完成' }
+/** 图标与文字同时出现：不靠文案推导结果，也不只用颜色表达。 */
+export const outcomeGlyphs: Record<Outcome, string> = { WIN: '✓', LOSS: '✕', DRAW: '＝', UNFINISHED: '–' }
+export const endReasonNames: Record<EndReason, string> = {
+  NORMAL: '正常结束',
+  OPPONENT_LEFT: '对手离场',
+  OFFLINE_LOSS: '离线判负',
+  SELF_LEFT: '主动退出',
+  TIMEOUT_LEFT: '累计超时视同离开',
+  MUTUAL_OFFLINE: '双方掉线中止',
+  ALL_OFFLINE: '全员离线作废',
+  IDLE_TIMEOUT: '超时未完成',
+  ABANDONED: '放弃',
+}
+export const arenaNames: Record<Arena, string> = { SOLO: '人机', MULTI: '联机' }
+export const matchSourceNames = { ROOM: '房间局', MATCH: '匹配局' } as const
+export const unratedReasonNames: Record<UnratedReason, string> = {
+  SINGLE_HUMAN: '人机练习',
+  NO_HUMAN_OPPONENT: '没有真人对手',
+  ALL_OFFLINE_VOID: '全员离线作废',
+  TIMEOUT_UNFINISHED: '超时未完成',
+  SAME_OPPONENT_CAP: '同一对手今日计分局已满',
+}
+export const lobbyPath = (gameType?: string) => gameType ? `/game/lobby?game=${encodeURIComponent(gameType)}` : '/game/lobby'
+export const roomPath = (id: string) => `/game/room/${encodeURIComponent(id)}`
+export const leaderboardPath = (gameType?: string) => gameType ? `/game/leaderboard?game=${encodeURIComponent(gameType)}` : '/game/leaderboard'
+
+/** 匹配成功时记住房间对应的队列参数；退出匹配房后据此提供“重新入队”。 */
+export interface MatchQueueParams { gameType: GameType; variant: string; players: number }
+let matchedRoomHint: { roomId: string; queue: MatchQueueParams } | null = null
+let leftMatchedRoomHint: MatchQueueParams | null = null
+
+/** 大厅收到 MATCHED 时调用；房间页据此判断“这间房来自匹配”。 */
+export function rememberMatchedRoom(roomId: string, queue: MatchQueueParams) {
+  matchedRoomHint = { roomId, queue }
+}
+
+/** 房间页离开成功、且确认这间房来自匹配时调用，生成一次“重新入队”提示。 */
+export function noteLeftMatchedRoom(roomId: string): MatchQueueParams | null {
+  if (!matchedRoomHint || matchedRoomHint.roomId !== roomId) return null
+  leftMatchedRoomHint = matchedRoomHint.queue
+  matchedRoomHint = null
+  return leftMatchedRoomHint
+}
+
+/** 大厅读取并清除待展示的“已退出匹配房间”提示；只消费一次。 */
+export function consumeLeftMatchedRoom(): MatchQueueParams | null {
+  const hint = leftMatchedRoomHint
+  leftMatchedRoomHint = null
+  return hint
+}
+
+/** 房间号按 3+3 展示；只接受 6 位数字，前导 0 原样保留。 */
+export const roomCodeLabel = (code: string) => /^\d{6}$/.test(code) ? `${code.slice(0, 3)} ${code.slice(3)}` : code
+/** 剩余时长一律来自服务端秒值，这里只做 m:ss 排版。 */
+export const formatSeconds = (seconds: number) => {
+  const safe = Number.isFinite(seconds) && seconds > 0 ? Math.ceil(seconds) : 0
+  return `${Math.floor(safe / 60)}:${String(safe % 60).padStart(2, '0')}`
+}
+export const formatDuration = (milliseconds: number) => {
+  if (!Number.isFinite(milliseconds) || milliseconds <= 0) return '不到 1 分钟'
+  const minutes = Math.floor(milliseconds / 60000)
+  if (minutes < 1) return '不到 1 分钟'
+  if (minutes < 60) return `${minutes} 分钟`
+  const hours = Math.floor(minutes / 60)
+  const rest = minutes % 60
+  return rest ? `${hours} 小时 ${rest} 分钟` : `${hours} 小时`
+}
+export const formatWinRate = (value: number | null | undefined) => value == null ? '—' : `${(value * 100).toFixed(1)}%`
+export const signedNumber = (value: number) => value > 0 ? `+${value}` : value < 0 ? `−${Math.abs(value)}` : '0'

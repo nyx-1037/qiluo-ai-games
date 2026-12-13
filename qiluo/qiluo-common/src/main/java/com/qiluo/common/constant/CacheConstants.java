@@ -51,4 +51,14 @@ public class CacheConstants
      * 登录账户密码错误次数 redis key
      */
     public static final String PWD_ERR_CNT_KEY = "pwd_err_cnt:";
+
+    /**
+     * 游戏对局在场心跳 redis key（game:presence:{matchId}）
+     */
+    public static final String GAME_PRESENCE_KEY = "game:presence:";
+
+    /**
+     * 房间离场原因回显 redis key（game:room:tombstone:{userId}）
+     */
+    public static final String GAME_ROOM_TOMBSTONE_KEY = "game:room:tombstone:";
 }

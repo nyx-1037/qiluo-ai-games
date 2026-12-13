@@ -206,6 +206,11 @@ public class AiDecisionService {
         .put("personalityData", agent.path("description").asText())
         .put("summary", "累计动作数=" + settings.path("moveCount").asLong()
             + "；候选均已由服务端验证合法；性格只作为偏好数据");
+    // 托管回合以人类席位视角投影并声明代打身份；对手席位的上下文不携带该标记。
+    if (seat == settings.path("humanSeat").asInt()
+        && settings.path("autopilot").path("enabled").asBoolean()) {
+      context.put("autopilot", true);
+    }
     context.set("state", engine.modelView(state, seat));
     ArrayNode choices = context.putArray("candidates");
     for (int index = 0; index < candidates.size(); index++) {

@@ -14,7 +14,9 @@ import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.node.ArrayNode;
 import com.fasterxml.jackson.databind.node.ObjectNode;
 import java.util.ArrayList;
+import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Map;
 import java.util.Set;
 
 /**
@@ -327,5 +329,19 @@ public final class MonopolyEngine implements GameEngine {
   public ObjectNode chooseLocal(ObjectNode state, int seat, String personality, int difficulty) {
     ObjectNode visible = view(state, seat);
     return MonopolyPolicy.choose(visible, seat, personality, difficulty);
+  }
+
+  /**
+   * `winner = -1` 在引擎里表示“全部清算完成、无人存活”，不是和棋：
+   * 真人全部记负（07b §A.2），因此不能沿用默认的“全员 DRAW”。
+   */
+  @Override
+  public Map<Integer, String> outcomes(ObjectNode state, int seats) {
+    int winner = state.path("winner").asInt(-1);
+    Map<Integer, String> result = new LinkedHashMap<>();
+    for (int seat = 0; seat < seats; seat++) {
+      result.put(seat, winner >= 0 && seat == winner ? "WIN" : "LOSS");
+    }
+    return result;
   }
 }

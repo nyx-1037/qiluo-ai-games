@@ -1,8 +1,11 @@
 openapi: 3.0.3
 info:
   title: 七洛AI游戏接口契约
-  version: 1.3.0
-  description: 已确认的实现契约；所有业务接口需要登录。完整游戏载荷字段对应 qiluo-ui/src/types/game.ts。
+  version: 1.5.0
+  description: >
+    已确认的实现契约；所有业务接口需要登录。完整游戏载荷字段对应 qiluo-ui/src/types/game.ts，
+    联机/排行/历史/会话输入对应 LobbyContracts，输出对应 LobbyService/LeaderboardService/MultiplayerMatchService。
+    /game/** 响应统一 Cache-Control no-store；查询参数中的 userId 一律忽略，身份只来自认证上下文。
 servers:
   - url: /dev-api
 security:
@@ -62,6 +65,7 @@ paths:
       - { $ref: '#/components/parameters/Id' }
     get:
       operationId: getMatch
+      description: 返回 GameMatch；多人局按请求者席位投影，并追加 MatchLobbyExtension 中的 arena/mySeat/turnAutomated/turnDeadline 等字段。
       responses:
         '200': { $ref: '#/components/responses/Success' }
   /game/matches/{id}/actions:
@@ -87,8 +91,27 @@ paths:
       - { $ref: '#/components/parameters/Id' }
     post:
       operationId: requestAiTurn
-      description: 返回完整 GameMatch，job 为任务公开投影；同版本请求幂等。
+      description: 返回完整 GameMatch，job 为任务公开投影；同版本请求幂等。人类回合仅在玩家开启托管后才允许创建任务，并由托管代打智能体以人类席位视角执行。
       requestBody: { $ref: '#/components/requestBodies/Payload' }
+      responses:
+        '200': { $ref: '#/components/responses/Success' }
+  /game/matches/{id}/autopilot:
+    parameters:
+      - { $ref: '#/components/parameters/Id' }
+    post:
+      operationId: setAutopilot
+      description: >
+        game:match:play 权限；局内 AI 托管开关，版本中性（不递增 version、不写回放事件，不作废在途对手任务）。
+        开启时把所选个人智能体快照进对局，之后的编辑或删除不影响进行中的对局；agentId 省略时沿用当前代打者，
+        否则取第一个个人智能体，没有则使用内置「七洛托管」。托管任务在途时更换代打者返回 409。
+        关闭时立即取消在途托管任务、退还尚未发起的额度预留，迟到答案不落地；已发出的调用仍结算。
+        每回合每席位只有一条任务（uk_job_turn）：被接管取消的托管回合必须由玩家手动完成，同一回合再次开启返回 409。
+        同状态重复提交幂等，因此不需要 commandId。返回完整 GameMatch（含 autopilot 与最新 job）。
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/Autopilot' }
       responses:
         '200': { $ref: '#/components/responses/Success' }
   /game/matches/{id}/updates:
@@ -96,7 +119,7 @@ paths:
       - { $ref: '#/components/parameters/Id' }
     get:
       operationId: getMatchUpdates
-      description: 只读完整 GameMatch，绝不触发付费调用。
+      description: 只读完整 GameMatch，绝不触发付费调用；多人字段见 MatchLobbyExtension。
       parameters:
         - { name: afterSeq, in: query, schema: { type: integer } }
       responses:
@@ -241,6 +264,208 @@ paths:
         - { name: limit, in: query, schema: { type: integer, minimum: 1, maximum: 50, default: 20 } }
       responses:
         '200': { $ref: '#/components/responses/AdventureContentResponse' }
+  /game/lobby/rooms:
+    get:
+      operationId: listLobbyRooms
+      description: >
+        game:plaza:list 权限。只列 PUBLIC、WAITING/COUNTDOWN 且至少一名在场成员的房间，按 create_time 升序；
+        gameType 为空表示全部频道。分页 page≥1、1≤pageSize≤100，越界 400「分页参数越界」。
+      parameters:
+        - { name: gameType, in: query, schema: { type: string, enum: [GOMOKU, DOUDIZHU, AEROPLANE, MONOPOLY, XIANGQI, GO, CHECKERS, WEREWOLF] } }
+        - { name: page, in: query, schema: { type: integer, minimum: 1, default: 1 } }
+        - { name: pageSize, in: query, schema: { type: integer, minimum: 1, maximum: 100, default: 20 } }
+      responses:
+        '200': { $ref: '#/components/responses/LobbyRoomPageResponse' }
+    post:
+      operationId: createLobbyRoom
+      description: >
+        game:match:play 权限。一人同时只能处在一个联机上下文（房间/队列/进行中的多人对局），重复建房返回 409，
+        前端用 GET /game/lobby/me 回到原房间，因此不需要 commandId。players 省略取该游戏最大合法人数；
+        variant 空取目录 defaultVariant。WEREWOLF 未开放联机 → 400「该游戏暂不开放联机：联机修复中」。
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/LobbyCreateRoom' }
+      responses:
+        '200': { $ref: '#/components/responses/LobbyRoomResponse' }
+        '400': { $ref: '#/components/responses/LobbyError' }
+        '409': { $ref: '#/components/responses/LobbyError' }
+  /game/lobby/me:
+    get:
+      operationId: getLobbyMe
+      description: >
+        game:match:query|play|plaza:list 任一权限。刷新后恢复大厅状态：room/queue/liveMatch 三者互斥，最多一个非 null；
+        lastRoom 是最近一次被移出/被排除/房间解散的事实（Redis 10 分钟，丢失即 null）。
+      responses:
+        '200': { $ref: '#/components/responses/LobbyMeResponse' }
+  /game/lobby/rooms/join:
+    post:
+      operationId: joinLobbyRoom
+      description: >
+        game:match:play 权限。凭 6 位房间号加入，公开与私有房间都接受；code 必须是字符串以保留前导 0。
+        加入即“新成员加入”，会重置其他成员（不含房主）的准备并广播原因。
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/LobbyJoinRoom' }
+      responses:
+        '200': { $ref: '#/components/responses/LobbyRoomResponse' }
+        '404': { $ref: '#/components/responses/LobbyError' }
+        '409': { $ref: '#/components/responses/LobbyError' }
+  /game/rooms/{id}:
+    parameters:
+      - { $ref: '#/components/parameters/Id' }
+    get:
+      operationId: getLobbyRoom
+      description: >
+        game:match:query 或 game:match:play 权限。房间详情同时刷新请求者 last_seen（轮询即在场心跳）；
+        非成员 404，reason 区分 NOT_FOUND/REMOVED/EXCLUDED。hidden=1 表示页面不可见，只降频不判离线。
+      parameters:
+        - { name: hidden, in: query, schema: { type: integer, enum: [0, 1], default: 0 } }
+      responses:
+        '200': { $ref: '#/components/responses/LobbyRoomResponse' }
+        '404': { $ref: '#/components/responses/LobbyError' }
+  /game/rooms/{id}/ready:
+    parameters:
+      - { $ref: '#/components/parameters/Id' }
+    post:
+      operationId: readyLobbyRoom
+      description: game:match:play 权限。准备=参加下一局；房主恒视为已准备，对房主提交幂等返回当前 RoomView。
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/LobbyReady' }
+      responses:
+        '200': { $ref: '#/components/responses/LobbyRoomResponse' }
+  /game/rooms/{id}/ai-fill:
+    parameters:
+      - { $ref: '#/components/parameters/Id' }
+    post:
+      operationId: setLobbyRoomAiFill
+      description: game:match:play 权限。仅房主可改 AI 补位；非房主 403，非 WAITING 房间 409。
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/LobbyAiFill' }
+      responses:
+        '200': { $ref: '#/components/responses/LobbyRoomResponse' }
+        '403': { $ref: '#/components/responses/LobbyError' }
+  /game/rooms/{id}/leave:
+    parameters:
+      - { $ref: '#/components/parameters/Id' }
+    post:
+      operationId: leaveLobbyRoom
+      description: >
+        game:match:play 权限。房主离开触发房主转移（最早加入的在场成员）或房间解散；COUNTDOWN 房间离开会取消自动开局。
+      responses:
+        '200': { $ref: '#/components/responses/LobbyLeaveResponse' }
+  /game/rooms/{id}/start:
+    parameters:
+      - { $ref: '#/components/parameters/Id' }
+    post:
+      operationId: startLobbyRoom
+      description: >
+        game:match:play 权限，仅房主。只带入“在场且已准备”的成员，空位在 aiFill 开启时由本地策略 AI 补齐；
+        人数≥2，或 1 名真人 + aiFill（单人练习，不计分）。幂等键由服务端生成 room-start:<roomId>，重复调用返回同一对局号。
+        条件不满足 409「至少需要 2 名真人，或开启 AI 补位」/「等待 {昵称} 准备」。
+      responses:
+        '200': { $ref: '#/components/responses/LobbyStartResponse' }
+        '403': { $ref: '#/components/responses/LobbyError' }
+        '409': { $ref: '#/components/responses/LobbyError' }
+  /game/rooms/{id}/cancel-start:
+    parameters:
+      - { $ref: '#/components/parameters/Id' }
+    post:
+      operationId: cancelLobbyRoomStart
+      description: game:match:play 权限，仅房主。取消自动开局倒计时，房间回到 WAITING；非倒计时状态幂等返回当前 RoomView。
+      responses:
+        '200': { $ref: '#/components/responses/LobbyRoomResponse' }
+        '403': { $ref: '#/components/responses/LobbyError' }
+  /game/matchmaking:
+    post:
+      operationId: enqueueMatchmaking
+      description: >
+        game:match:play 权限。池键（gameType、variant、players），即到即配 + 积分最近优先；每次调用触发一次配对尝试。
+        成功后在同一事务内创建房间（房主=锚点）并进入 10 秒自动开局倒计时。已在房间/队列/多人对局 409。
+        players 省略取该游戏最大合法人数。
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/LobbyQueueRequest' }
+      responses:
+        '200': { $ref: '#/components/responses/LobbyEnqueueResponse' }
+        '409': { $ref: '#/components/responses/LobbyError' }
+    get:
+      operationId: getMatchmaking
+      description: >
+        game:plaza:list 或 game:match:query|play 权限。队列心跳：刷新在场、尝试配对；后台中的排队者不参与配对但保留在队列。
+        QUEUED 返回 QueueView（status=QUEUED），已配对返回 {status:MATCHED, room}。
+      parameters:
+        - { name: hidden, in: query, schema: { type: integer, enum: [0, 1], default: 0 } }
+      responses:
+        '200': { $ref: '#/components/responses/LobbyQueueResponse' }
+    delete:
+      operationId: cancelMatchmaking
+      description: >
+        game:match:play 权限。取消匹配（幂等）。与配对并发时以服务端先后为准：已配对则不取消，返回 {status:MATCHED, room}。
+      responses:
+        '200': { $ref: '#/components/responses/LobbyCancelResponse' }
+  /game/leaderboard:
+    get:
+      operationId: getLeaderboard
+      description: >
+        game:plaza:list 权限。按游戏分榜：RATED 天梯（积分降序→胜场→场次升序→user_id）与 AI 人机榜
+        （对 AI 胜场降序→胜率→场次升序→user_id，娱乐榜）。公开榜只列满 minRatedGames 场计分局的账号；
+        me 恒存在，未满门槛时 rank=null 并给 provisional/remaining。ADVENTURE 或未知类型 400「该游戏不设排行榜」。
+      parameters:
+        - { name: gameType, in: query, required: true, schema: { type: string, enum: [GOMOKU, DOUDIZHU, AEROPLANE, MONOPOLY, XIANGQI, GO, CHECKERS, WEREWOLF] } }
+        - { name: board, in: query, schema: { type: string, enum: [RATED, AI], default: RATED } }
+        - { name: page, in: query, schema: { type: integer, minimum: 1, default: 1 } }
+        - { name: pageSize, in: query, schema: { type: integer, minimum: 1, maximum: 100, default: 20 } }
+      responses:
+        '200': { $ref: '#/components/responses/LobbyLeaderboardResponse' }
+        '400': { $ref: '#/components/responses/LobbyError' }
+  /game/history:
+    get:
+      operationId: listMatchHistory
+      description: >
+        game:match:query 权限。棋类与文字冒险混排，服务端分页并给总数；行是摘要，不含完整 state 与动作列表。
+        gameType 空表示全部（含 ADVENTURE）；outcome 按“我的主结果”，status 按数据库状态，arena 按人机/联机；
+        keyword 匹配我的昵称、对手昵称、对局号与冒险标题（≤64，超出 400「搜索关键词过长」）。
+      parameters:
+        - { name: gameType, in: query, schema: { type: string, enum: [GOMOKU, DOUDIZHU, AEROPLANE, MONOPOLY, XIANGQI, GO, CHECKERS, WEREWOLF, ADVENTURE] } }
+        - { name: status, in: query, schema: { type: string, enum: [PLAYING, FINISHED, ABANDONED] } }
+        - { name: outcome, in: query, schema: { type: string, enum: [WIN, LOSS, DRAW, UNFINISHED] } }
+        - { name: arena, in: query, schema: { type: string, enum: [SOLO, MULTI] } }
+        - { name: keyword, in: query, schema: { type: string, maxLength: 64 } }
+        - { name: page, in: query, schema: { type: integer, minimum: 1, default: 1 } }
+        - { name: pageSize, in: query, schema: { type: integer, minimum: 1, maximum: 100, default: 20 } }
+      responses:
+        '200': { $ref: '#/components/responses/LobbyHistoryResponse' }
+        '400': { $ref: '#/components/responses/LobbyError' }
+  /game/history/stats:
+    get:
+      operationId: getMatchHistoryStats
+      description: >
+        game:match:query 权限。我的统计不随对局 90 天清理变化：solo 桶来自 game_player_stats.ai_*，
+        multi 桶聚合 game_rating_log（含计分与不计分联机局），两桶不混算；games 恒 8 项、不含 ADVENTURE。
+        played 只统计正常结束，unfinished=放弃+超时未完成+作废。
+      responses:
+        '200': { $ref: '#/components/responses/LobbyHistoryStatsResponse' }
+  /game/sessions:
+    get:
+      operationId: listGameSessions
+      description: >
+        game:match:query 权限。我全部进行中的对局（含文字冒险）轻量摘要，供“继续对局”；不返回 payload、不做引擎投影。
+        排序：联机且轮到我 → 联机 → 单人，同组 update_time 降序、id 升序。SQL 已按 soloIdleDays/multiIdleHours
+        过滤过可续期对局；1 名真人的练习房按单人阈值。只读，不推进回合、不创建任务、不产生模型费用。
+      responses:
+        '200': { $ref: '#/components/responses/LobbySessionsResponse' }
 components:
   securitySchemes:
     bearerAuth: { type: http, scheme: bearer }
@@ -286,6 +511,148 @@ components:
               code: { type: integer }
               msg: { type: string }
               data: { $ref: '#/components/schemas/AdventureContentPage' }
+    LobbyRoomPageResponse:
+      description: 公开房间分页；只含 PUBLIC 且未开局房间的摘要。
+      content:
+        application/json:
+          schema:
+            type: object
+            required: [code, msg, data]
+            properties:
+              code: { type: integer }
+              msg: { type: string }
+              data: { $ref: '#/components/schemas/LobbyRoomPage' }
+    LobbyRoomResponse:
+      description: 请求者视角的房间详情；非成员不返回 RoomView（404）。
+      content:
+        application/json:
+          schema:
+            type: object
+            required: [code, msg, data]
+            properties:
+              code: { type: integer }
+              msg: { type: string }
+              data: { $ref: '#/components/schemas/LobbyRoomView' }
+    LobbyMeResponse:
+      description: 我的联机上下文；room/queue/liveMatch 互斥。
+      content:
+        application/json:
+          schema:
+            type: object
+            required: [code, msg, data]
+            properties:
+              code: { type: integer }
+              msg: { type: string }
+              data: { $ref: '#/components/schemas/LobbyMe' }
+    LobbyLeaveResponse:
+      description: 离开房间结果。
+      content:
+        application/json:
+          schema:
+            type: object
+            required: [code, msg, data]
+            properties:
+              code: { type: integer }
+              msg: { type: string }
+              data: { $ref: '#/components/schemas/LobbyLeaveResult' }
+    LobbyStartResponse:
+      description: 开局后返回对局号。
+      content:
+        application/json:
+          schema:
+            type: object
+            required: [code, msg, data]
+            properties:
+              code: { type: integer }
+              msg: { type: string }
+              data: { $ref: '#/components/schemas/LobbyStartResult' }
+    LobbyEnqueueResponse:
+      description: 入队结果；MATCHED 时 queue 为 null、room 为已建房间。
+      content:
+        application/json:
+          schema:
+            type: object
+            required: [code, msg, data]
+            properties:
+              code: { type: integer }
+              msg: { type: string }
+              data: { $ref: '#/components/schemas/LobbyEnqueueResult' }
+    LobbyQueueResponse:
+      description: 队列心跳；QUEUED 为 QueueView，已配对为 {status:MATCHED, room}。
+      content:
+        application/json:
+          schema:
+            type: object
+            required: [code, msg, data]
+            properties:
+              code: { type: integer }
+              msg: { type: string }
+              data: { $ref: '#/components/schemas/LobbyQueueHeartbeat' }
+    LobbyCancelResponse:
+      description: 取消匹配结果；取消前已配对时返回房间。
+      content:
+        application/json:
+          schema:
+            type: object
+            required: [code, msg, data]
+            properties:
+              code: { type: integer }
+              msg: { type: string }
+              data: { $ref: '#/components/schemas/LobbyCancelResult' }
+    LobbyLeaderboardResponse:
+      description: 榜单分页 + 我的名次卡。
+      content:
+        application/json:
+          schema:
+            type: object
+            required: [code, msg, data]
+            properties:
+              code: { type: integer }
+              msg: { type: string }
+              data: { $ref: '#/components/schemas/LobbyLeaderboard' }
+    LobbyHistoryResponse:
+      description: 对局历史摘要页。
+      content:
+        application/json:
+          schema:
+            type: object
+            required: [code, msg, data]
+            properties:
+              code: { type: integer }
+              msg: { type: string }
+              data: { $ref: '#/components/schemas/LobbyHistoryPage' }
+    LobbyHistoryStatsResponse:
+      description: 我的统计，人机与联机分开。
+      content:
+        application/json:
+          schema:
+            type: object
+            required: [code, msg, data]
+            properties:
+              code: { type: integer }
+              msg: { type: string }
+              data: { $ref: '#/components/schemas/LobbyHistoryStats' }
+    LobbySessionsResponse:
+      description: 进行中对局摘要数组。
+      content:
+        application/json:
+          schema:
+            type: object
+            required: [code, msg, data]
+            properties:
+              code: { type: integer }
+              msg: { type: string }
+              data: { type: array, items: { $ref: '#/components/schemas/LobbySessionSummary' } }
+    LobbyError:
+      description: 联机/排行/历史/会话业务错误；HTTP 真实状态 400/403/404/409，体 code 同值、msg 为本地固定文案。
+      content:
+        application/json:
+          schema:
+            type: object
+            required: [code, msg]
+            properties:
+              code: { type: integer, enum: [400, 403, 404, 409] }
+              msg: { type: string }
     Success:
       description: AjaxResult，列表在 data 数组；失败时 code 为401/403/409或游戏业务码，msg 为脱敏提示。
       content:
@@ -469,6 +836,26 @@ components:
         result: { type: string }
         simulated: { type: boolean }
       description: 公开投影不含席位对手、隐藏地点、谜底、随机种子、模型配置或凭证。持久化事件只含有界状态及正文游标，不能累积复制历史全文。
+    Autopilot:
+      type: object
+      additionalProperties: false
+      required: [expectedVersion, enabled]
+      properties:
+        expectedVersion: { type: integer, format: int64, minimum: 0 }
+        enabled: { type: boolean }
+        agentId: { type: integer, format: int64, minimum: 1, nullable: true }
+      description: 棋类对局的托管开关。enabled 缺失、字符串或数字强转、未知字段（含 userId、agent 对象）、重复键与尾随 JSON 均拒绝；身份只来自认证上下文。
+    AutopilotView:
+      type: object
+      nullable: true
+      required: [enabled, name, avatar, personality]
+      properties:
+        enabled: { type: boolean }
+        id: { type: integer, format: int64, minimum: 1 }
+        name: { type: string }
+        avatar: { type: string }
+        personality: { type: string }
+      description: GameMatch.autopilot；null 表示本局从未开启托管，id 仅在使用个人智能体时出现。不含代打智能体的模型编号与描述。托管回合产生的 moves[].hosted 为 true，job 额外带 seat、version 与 autopilot=true。
     XiangqiMoveAction:
       type: object
       additionalProperties: false
@@ -759,3 +1146,376 @@ components:
       properties:
         canConfigure: { type: boolean, description: 服务端引擎判断的配置边界；前端仍须排除在途任务。 }
       description: 每个GameMatch响应都带此字段。回放events增加effects数组，掷骰随机事件保留旧dice或大富翁diceValues双骰数组。
+    LobbyCreateRoom:
+      type: object
+      additionalProperties: false
+      required: [gameType, visibility]
+      properties:
+        gameType: { type: string, enum: [GOMOKU, DOUDIZHU, AEROPLANE, MONOPOLY, XIANGQI, GO, CHECKERS, WEREWOLF] }
+        visibility: { type: string, enum: [PUBLIC, PRIVATE] }
+        players: { type: integer, minimum: 2, maximum: 8, nullable: true, description: 省略取该游戏最大合法人数；必须命中 MultiplayerGames 合法人数。 }
+        variant: { type: string, pattern: '^[a-zA-Z0-9_-]{0,16}$', nullable: true, description: 省略取目录 defaultVariant；无变体游戏必须为空。 }
+        aiFill: { type: boolean, description: 缺省 false；严格解析拒绝 "true"/1/null。 }
+      description: 身份只来自认证上下文；未知字段、重复键、尾随 JSON 与隐式类型强转均拒绝。
+    LobbyJoinRoom:
+      type: object
+      additionalProperties: false
+      required: [code]
+      properties:
+        code: { type: string, pattern: '^[0-9]{6}$', description: 6 位房间号字符串，保留前导 0；不得 trim 或转数字。 }
+    LobbyReady:
+      type: object
+      additionalProperties: false
+      required: [ready]
+      properties:
+        ready: { type: boolean }
+      description: 准备=参加下一局；同状态重复提交幂等。房主恒视为已准备。
+    LobbyAiFill:
+      type: object
+      additionalProperties: false
+      required: [enabled]
+      properties:
+        enabled: { type: boolean }
+    LobbyQueueRequest:
+      type: object
+      additionalProperties: false
+      required: [gameType]
+      properties:
+        gameType: { type: string, enum: [GOMOKU, DOUDIZHU, AEROPLANE, MONOPOLY, XIANGQI, GO, CHECKERS, WEREWOLF] }
+        variant: { type: string, pattern: '^[a-zA-Z0-9_-]{0,16}$', nullable: true }
+        players: { type: integer, minimum: 2, maximum: 8, nullable: true, description: 省略取该游戏最大合法人数；池键包含该值。 }
+    LobbyRoomSummary:
+      type: object
+      required: [id, code, gameType, gameName, variant, variantLabel, players, joined, status, aiFill, hostName, hostAvatar, joinable, joinBlockedCode, createdAt]
+      properties:
+        id: { type: string }
+        code: { type: string, pattern: '^[0-9]{6}$' }
+        gameType: { type: string }
+        gameName: { type: string }
+        variant: { type: string }
+        variantLabel: { type: string }
+        players: { type: integer, minimum: 2, maximum: 8 }
+        joined: { type: integer, minimum: 0, maximum: 8 }
+        status: { type: string, enum: [WAITING, COUNTDOWN] }
+        aiFill: { type: boolean }
+        hostName: { type: string }
+        hostAvatar: { type: string, nullable: true }
+        joinable: { type: boolean }
+        joinBlockedCode: { type: string, enum: [FULL, STARTED, COUNTDOWN], nullable: true }
+        createdAt: { type: string }
+    LobbyRoomPage:
+      type: object
+      required: [total, page, pageSize, rows]
+      properties:
+        total: { type: integer, minimum: 0 }
+        page: { type: integer, minimum: 1 }
+        pageSize: { type: integer, minimum: 1, maximum: 100 }
+        rows: { type: array, items: { $ref: '#/components/schemas/LobbyRoomSummary' } }
+    LobbyRoomMember:
+      type: object
+      required: [seat, name, avatar, host, me, ready, online, offlineSince]
+      properties:
+        seat: { type: integer, minimum: 1, maximum: 8, description: 房间展示槽位，1 基；与对局席位 0 基不同，禁止混用。 }
+        name: { type: string }
+        avatar: { type: string, nullable: true }
+        host: { type: boolean }
+        me: { type: boolean }
+        ready: { type: boolean }
+        online: { type: boolean, nullable: true, description: null 表示 Redis 在场未知（缓存丢失或刚重建），界面按在线处理。 }
+        offlineSince: { type: integer, format: int64, nullable: true, description: epoch 毫秒；在线或未知为 null。 }
+      description: 不返回 userId；昵称与头像只来自 sys_user。
+    LobbyRoomView:
+      type: object
+      required: [id, code, gameType, gameName, variant, variantLabel, players, visibility, status, aiFill, amHost, amMember, mySeat, myReady, canStart, startBlockedCode, startBlockedNames, autoStartAt, autoStartSeconds, matchId, members, seatsFilled, seatsEmpty, createdAt, updatedAt]
+      properties:
+        id: { type: string }
+        code: { type: string, pattern: '^[0-9]{6}$' }
+        gameType: { type: string }
+        gameName: { type: string }
+        variant: { type: string }
+        variantLabel: { type: string }
+        players: { type: integer, minimum: 2, maximum: 8 }
+        visibility: { type: string, enum: [PUBLIC, PRIVATE] }
+        status: { type: string, enum: [WAITING, COUNTDOWN, PLAYING] }
+        aiFill: { type: boolean }
+        amHost: { type: boolean }
+        amMember: { type: boolean }
+        mySeat: { type: integer, minimum: 0, maximum: 8, description: 非成员为 0；成员为 1 基房间槽位。 }
+        myReady: { type: boolean }
+        canStart: { type: boolean }
+        startBlockedCode: { type: string, enum: [NOT_ENOUGH_PLAYERS, MEMBER_NOT_READY], nullable: true }
+        startBlockedNames: { type: array, maxItems: 8, items: { type: string } }
+        autoStartAt: { type: string, nullable: true }
+        autoStartSeconds: { type: integer, minimum: 0, nullable: true, description: 距自动开局的剩余整秒（向上取整）；非 COUNTDOWN 为 null。 }
+        matchId: { type: string, nullable: true }
+        members:
+          type: array
+          description: 按 seat 升序，长度=players，空位以 null 占位。
+          items:
+            oneOf:
+              - { $ref: '#/components/schemas/LobbyRoomMember' }
+              - { type: object, nullable: true, enum: [null] }
+        seatsFilled: { type: integer, minimum: 0 }
+        seatsEmpty: { type: integer, minimum: 0 }
+        createdAt: { type: string }
+        updatedAt: { type: string }
+    LobbyQueueView:
+      type: object
+      required: [status, gameType, gameName, variant, variantLabel, players, waitedMs, poolSize, hidden, enqueuedAt]
+      properties:
+        status: { type: string, enum: [QUEUED] }
+        gameType: { type: string }
+        gameName: { type: string }
+        variant: { type: string }
+        variantLabel: { type: string }
+        players: { type: integer, minimum: 2, maximum: 8 }
+        waitedMs: { type: integer, format: int64, minimum: 0 }
+        poolSize: { type: integer, minimum: 0, description: 同池排队总人数（含我、含后台者）；配对只考虑不在后台者。 }
+        hidden: { type: boolean }
+        enqueuedAt: { type: string }
+    LobbyMe:
+      type: object
+      required: [room, queue, liveMatch, lastRoom]
+      properties:
+        room: { $ref: '#/components/schemas/LobbyRoomView', nullable: true }
+        queue: { $ref: '#/components/schemas/LobbyQueueView', nullable: true }
+        liveMatch: { $ref: '#/components/schemas/LobbySessionSummary', nullable: true }
+        lastRoom:
+          type: object
+          nullable: true
+          required: [code, reason, at]
+          properties:
+            code: { type: string }
+            reason: { type: string, enum: [REMOVED, EXCLUDED, DISSOLVED, STARTED] }
+            at: { type: string }
+      description: 三者互斥，最多一个非 null；都没有时三个都是 null。lastRoom 来自 Redis 墓碑，10 分钟过期。
+    LobbyLeaveResult:
+      type: object
+      required: [status, roomDeleted, hostTransferred]
+      properties:
+        status: { type: string, enum: [LEFT] }
+        roomDeleted: { type: boolean }
+        hostTransferred: { type: boolean }
+    LobbyStartResult:
+      type: object
+      required: [matchId]
+      properties:
+        matchId: { type: string }
+    LobbyEnqueueResult:
+      type: object
+      required: [status, queue, room]
+      properties:
+        status: { type: string, enum: [QUEUED, MATCHED] }
+        queue: { $ref: '#/components/schemas/LobbyQueueView', nullable: true }
+        room: { $ref: '#/components/schemas/LobbyRoomView', nullable: true }
+      description: MATCHED 时请求者一定是该房间成员（服务端已排除“请求者不在选中集合”的错误 MATCHED）。
+    LobbyQueueHeartbeat:
+      oneOf:
+        - { $ref: '#/components/schemas/LobbyQueueView' }
+        - type: object
+          required: [status, room]
+          properties:
+            status: { type: string, enum: [MATCHED] }
+            room: { $ref: '#/components/schemas/LobbyRoomView' }
+    LobbyCancelResult:
+      oneOf:
+        - type: object
+          required: [status]
+          properties:
+            status: { type: string, enum: [CANCELLED] }
+        - type: object
+          required: [status, room]
+          properties:
+            status: { type: string, enum: [MATCHED] }
+            room: { $ref: '#/components/schemas/LobbyRoomView' }
+    LobbyLeaderboard:
+      type: object
+      required: [gameType, board, total, page, pageSize, minRatedGames, rows, me]
+      properties:
+        gameType: { type: string }
+        board: { type: string, enum: [RATED, AI] }
+        total: { type: integer, minimum: 0 }
+        page: { type: integer, minimum: 1 }
+        pageSize: { type: integer, minimum: 1, maximum: 100 }
+        minRatedGames: { type: integer, minimum: 0 }
+        rows: { type: array, items: { $ref: '#/components/schemas/LobbyRankRow' } }
+        me: { $ref: '#/components/schemas/LobbyRankMe' }
+    LobbyRankRow:
+      type: object
+      required: [rank, name, avatar, me, rating, played, wins, losses, draws, winRate, aiWins]
+      properties:
+        rank: { type: integer, minimum: 1 }
+        name: { type: string }
+        avatar: { type: string, nullable: true }
+        me: { type: boolean }
+        rating: { type: integer, nullable: true, description: RATED 非空；AI 恒 null。 }
+        played: { type: integer, minimum: 0 }
+        wins: { type: integer, minimum: 0 }
+        losses: { type: integer, minimum: 0 }
+        draws: { type: integer, minimum: 0 }
+        winRate: { type: number, minimum: 0, maximum: 1, nullable: true, description: (wins + 0.5×draws) / played；played=0 为 null。 }
+        aiWins: { type: integer, nullable: true, description: AI 榜为对 AI 胜场；RATED 恒 null。 }
+      description: 只公开昵称与头像，不返回 user_id、登录账号、邮箱、手机。
+    LobbyRankMe:
+      allOf:
+        - { $ref: '#/components/schemas/LobbyRankRow' }
+        - type: object
+          required: [ratedGames, minRatedGames, remaining, provisional]
+          properties:
+            ratedGames: { type: integer, minimum: 0 }
+            minRatedGames: { type: integer, minimum: 0 }
+            remaining: { type: integer, minimum: 0 }
+            provisional: { type: boolean }
+      description: 恒存在，从不 null；provisional=true 时 rank=null，只给本人看积分与进度。
+    LobbyHistoryRow:
+      type: object
+      required: [id, gameType, gameName, variant, variantLabel, arena, source, status, outcome, endReason, mySeat, seatCount, opponents, opponentCount, moveCount, durationMs, rated, ratingDelta, ratingAfter, unratedReason, replayable, leftEarly, title, chapter, createdAt, updatedAt]
+      properties:
+        id: { type: string }
+        gameType: { type: string }
+        gameName: { type: string }
+        variant: { type: string }
+        variantLabel: { type: string }
+        arena: { type: string, enum: [SOLO, MULTI], description: 旧存档缺 arena 按 SOLO。 }
+        source: { type: string, enum: [ROOM, MATCH], nullable: true, description: 仅 MULTI；SOLO 与冒险为 null。 }
+        status: { type: string, enum: [PLAYING, FINISHED, ABANDONED] }
+        outcome: { type: string, enum: [WIN, LOSS, DRAW, UNFINISHED], nullable: true, description: 我的主结果；进行中为 null。 }
+        endReason: { $ref: '#/components/schemas/LobbyEndReason', nullable: true }
+        mySeat: { type: integer, minimum: 0, nullable: true, description: 0 基；冒险 null。 }
+        seatCount: { type: integer, minimum: 2, nullable: true }
+        opponents: { type: array, maxItems: 3, items: { type: string } }
+        opponentCount: { type: integer, minimum: 0 }
+        moveCount: { type: integer, minimum: 0, nullable: true }
+        durationMs: { type: integer, format: int64, minimum: 0 }
+        rated: { type: boolean, nullable: true, description: null=尚未结算/无意义。 }
+        ratingDelta: { type: integer, nullable: true }
+        ratingAfter: { type: integer, nullable: true }
+        unratedReason: { $ref: '#/components/schemas/LobbyUnratedReason', nullable: true }
+        replayable: { type: boolean }
+        leftEarly: { type: boolean, description: 中途离场标记；旧记录无标记时恒 false。 }
+        title: { type: string, nullable: true, description: 仅冒险行。 }
+        chapter: { type: integer, minimum: 1, maximum: 3, nullable: true, description: 仅冒险行。 }
+        createdAt: { type: string }
+        updatedAt: { type: string }
+    LobbyHistoryPage:
+      type: object
+      required: [total, page, pageSize, rows]
+      properties:
+        total: { type: integer, minimum: 0 }
+        page: { type: integer, minimum: 1 }
+        pageSize: { type: integer, minimum: 1, maximum: 100 }
+        rows: { type: array, items: { $ref: '#/components/schemas/LobbyHistoryRow' } }
+    LobbyBucket:
+      type: object
+      required: [played, wins, losses, draws, unfinished, winRate]
+      properties:
+        played: { type: integer, minimum: 0, description: 只统计正常结束的场次。 }
+        wins: { type: integer, minimum: 0 }
+        losses: { type: integer, minimum: 0 }
+        draws: { type: integer, minimum: 0 }
+        unfinished: { type: integer, minimum: 0, description: 放弃+超时未完成+作废；与 played 不重叠。 }
+        winRate: { type: number, minimum: 0, maximum: 1, nullable: true }
+    LobbyGameStats:
+      type: object
+      required: [gameType, gameName, solo, multi]
+      properties:
+        gameType: { type: string }
+        gameName: { type: string }
+        solo: { $ref: '#/components/schemas/LobbyBucket' }
+        multi: { $ref: '#/components/schemas/LobbyBucket' }
+    LobbyHistoryStats:
+      type: object
+      required: [total, solo, multi, games]
+      properties:
+        total: { $ref: '#/components/schemas/LobbyBucket' }
+        solo: { $ref: '#/components/schemas/LobbyBucket', description: 人机场次，来自 game_player_stats.ai_*。 }
+        multi: { $ref: '#/components/schemas/LobbyBucket', description: 全部联机场次（计分与不计分都算），聚合 game_rating_log。 }
+        games: { type: array, minItems: 8, maxItems: 8, items: { $ref: '#/components/schemas/LobbyGameStats' }, description: 按目录顺序 8 个引擎游戏，不含 ADVENTURE。 }
+    LobbySessionSummary:
+      type: object
+      required: [matchId, gameType, gameName, arena, status, mySeat, myTurn, hosted, version, opponentCount, title, chapter, updatedAt]
+      properties:
+        matchId: { type: string }
+        gameType: { type: string }
+        gameName: { type: string }
+        arena: { type: string, enum: [SOLO, MULTI] }
+        status: { type: string, enum: [PLAYING] }
+        mySeat: { type: integer, minimum: 0, nullable: true, description: 0 基；冒险 null。 }
+        myTurn: { type: boolean, nullable: true, description: 是否轮到我；代管中恒 false；冒险 null。 }
+        hosted: { type: boolean, description: 我的席位当前是否由系统代管；SOLO 恒 false。 }
+        version: { type: integer, format: int64, minimum: 0 }
+        opponentCount: { type: integer, minimum: 0 }
+        title: { type: string, nullable: true }
+        chapter: { type: integer, minimum: 1, maximum: 3, nullable: true }
+        updatedAt: { type: string }
+    LobbyEndReason:
+      type: string
+      enum: [NORMAL, OPPONENT_LEFT, OFFLINE_LOSS, SELF_LEFT, TIMEOUT_LEFT, MUTUAL_OFFLINE, ALL_OFFLINE, IDLE_TIMEOUT, ABANDONED]
+    LobbyUnratedReason:
+      type: string
+      enum: [SINGLE_HUMAN, NO_HUMAN_OPPONENT, ALL_OFFLINE_VOID, TIMEOUT_UNFINISHED, SAME_OPPONENT_CAP]
+    LobbyArena:
+      type: string
+      enum: [SOLO, MULTI]
+    LobbyOutcome:
+      type: string
+      enum: [WIN, LOSS, DRAW, UNFINISHED]
+    LobbySeatControl:
+      type: string
+      enum: [SELF, HUMAN, SYSTEM, AI]
+    MultiplayerMeta:
+      type: object
+      required: [available, reason, players, variants, defaultVariant, variantPlayers, turnSeconds, rated, ranked]
+      properties:
+        available: { type: boolean }
+        reason: { type: string, description: 不可用原因，玩家术语原样展示；可用时为空串。 }
+        players: { type: array, items: { type: integer, minimum: 2, maximum: 8 } }
+        variants: { type: array, items: { type: string } }
+        defaultVariant: { type: string }
+        variantPlayers: { type: object, additionalProperties: { type: integer, minimum: 2, maximum: 8 } }
+        turnSeconds: { type: integer, minimum: 1, nullable: true, description: 覆盖 sys.game.match.turnSeconds；null 表示不覆盖。 }
+        rated: { type: boolean, description: 该游戏联机是否计天梯分。 }
+        ranked: { type: boolean, description: 是否设排行榜页签；文字冒险 false。 }
+      description: GET /game/catalog 与 /game/catalog/{gameType} 每项追加的 multiplayer 对象；狼人杀 available=false、reason=联机修复中。
+    MatchLobbyExtension:
+      type: object
+      description: >
+        GameMatch 响应（GET /game/matches/{id}、/updates 与 actions/ai-turns/autopilot/settings/abandon 的 data）在既有键之外追加的多人字段；
+        既有键一个都不删不改。seats[] 追加 control/hosted/online/offlineSince，moves[].hosted 语义扩为“该步不是该席位人类本人走的”，
+        job 在 MULTI 恒为 null。SOLO 取值：arena=SOLO、mySeat=humanSeat、turnSeconds=0、offlineSeconds=0、rated 终局恒 false、unratedReason 终局恒 SINGLE_HUMAN。
+      required: [arena, mySeat, turnAutomated, turnDeadline, turnRemainingMs, timeoutCount, timeoutLimit, hostedSteps, offlineSeconds, turnSeconds, myOutcome, endReason, rated, ratingDelta, ratingAfter, unratedReason]
+      properties:
+        arena: { type: string, enum: [SOLO, MULTI] }
+        mySeat: { type: integer, minimum: 0, description: 请求者席位（0 基）。 }
+        turnAutomated: { type: boolean, description: 当前席位是 AI、被系统代管或在 systemSeats 内。 }
+        turnDeadline: { type: string, nullable: true, description: update_time + turnSeconds；turnSeconds=0 时 null。 }
+        turnRemainingMs: { type: integer, format: int64, minimum: 0, description: 服务端计算的剩余毫秒；终局或关闭计时为 0。 }
+        timeoutCount: { type: integer, minimum: 0, nullable: true, description: 我的席位累计回合超时次数；SOLO null。 }
+        timeoutLimit: { type: integer, minimum: 1, nullable: true, description: 直走视同离开的阈值（3）；SOLO null。 }
+        hostedSteps: { type: integer, minimum: 0, nullable: true, description: 系统代我走的最近步数（最多 100）；SOLO null。 }
+        offlineSeconds: { type: integer, minimum: 0, description: 生效掉线阈值；SOLO 0。 }
+        turnSeconds: { type: integer, minimum: 0, description: 生效回合时限（游戏覆盖优先，配置 0 全局关闭）；SOLO 0。 }
+        myOutcome: { $ref: '#/components/schemas/LobbyOutcome', nullable: true }
+        endReason: { $ref: '#/components/schemas/LobbyEndReason', nullable: true }
+        rated: { type: boolean, nullable: true, description: 结算后 true/false；未结算 null；SOLO 终局恒 false。 }
+        ratingDelta: { type: integer, nullable: true }
+        ratingAfter: { type: integer, nullable: true }
+        unratedReason: { $ref: '#/components/schemas/LobbyUnratedReason', nullable: true }
+        seats:
+          type: array
+          description: 既有 seats 项追加字段；仍不含 userId。
+          items:
+            type: object
+            properties:
+              control: { $ref: '#/components/schemas/LobbySeatControl' }
+              hosted: { type: boolean }
+              online: { type: boolean, nullable: true }
+              offlineSince: { type: integer, format: int64, nullable: true }
+        moves:
+          type: array
+          description: 既有 moves 项追加；source 扩展为 HUMAN/MODEL/LOCAL/SYSTEM/TIMEOUT。
+          items:
+            type: object
+            properties:
+              source: { type: string, enum: [HUMAN, MODEL, LOCAL, SYSTEM, TIMEOUT] }
+              hosted: { type: boolean }

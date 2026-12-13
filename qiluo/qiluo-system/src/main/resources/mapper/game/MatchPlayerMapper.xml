@@ -1,0 +1,80 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "https://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.qiluo.system.game.mapper.MatchPlayerMapper">
+  <resultMap id="player" type="com.qiluo.system.game.domain.GameRows$Player">
+    <id property="id" column="id"/><result property="matchId" column="match_id"/>
+    <result property="userId" column="user_id"/><result property="seat" column="seat"/>
+    <result property="outcome" column="outcome"/><result property="endReason" column="end_reason"/>
+    <result property="rated" column="rated"/><result property="ratingDelta" column="rating_delta"/>
+    <result property="leftEarly" column="left_early"/><result property="createTime" column="create_time"/>
+  </resultMap>
+  <resultMap id="stats" type="com.qiluo.system.game.domain.GameRows$Stats">
+    <id property="gameType" column="game_type"/><id property="userId" column="user_id"/>
+    <result property="rating" column="rating"/><result property="peakRating" column="peak_rating"/>
+    <result property="ratedPlayed" column="rated_played"/><result property="ratedWins" column="rated_wins"/>
+    <result property="ratedLosses" column="rated_losses"/><result property="ratedDraws" column="rated_draws"/>
+    <result property="aiPlayed" column="ai_played"/><result property="aiWins" column="ai_wins"/>
+    <result property="aiLosses" column="ai_losses"/><result property="aiDraws" column="ai_draws"/>
+    <result property="aiUnfinished" column="ai_unfinished"/><result property="streak" column="streak"/>
+    <result property="bestStreak" column="best_streak"/><result property="updateTime" column="update_time"/>
+  </resultMap>
+  <resultMap id="ratingLog" type="com.qiluo.system.game.domain.GameRows$RatingLog">
+    <id property="id" column="id"/><result property="matchId" column="match_id"/>
+    <result property="userId" column="user_id"/><result property="gameType" column="game_type"/>
+    <result property="scored" column="scored"/><result property="unscoredReason" column="unscored_reason"/>
+    <result property="side" column="side"/><result property="outcome" column="outcome"/>
+    <result property="endReason" column="end_reason"/><result property="ratingBefore" column="rating_before"/>
+    <result property="delta" column="delta"/><result property="ratingAfter" column="rating_after"/>
+    <result property="leftEarly" column="left_early"/><result property="rule" column="rule"/>
+    <result property="pairDetail" column="pair_detail"/><result property="createTime" column="create_time"/>
+  </resultMap>
+  <sql id="statsColumns">game_type,user_id,rating,peak_rating,rated_played,rated_wins,rated_losses,rated_draws,
+    ai_played,ai_wins,ai_losses,ai_draws,ai_unfinished,streak,best_streak,update_time</sql>
+  <select id="player" resultMap="player">SELECT * FROM game_match_player WHERE match_id=#{matchId} AND user_id=#{userId}</select>
+  <select id="playersOf" resultMap="player">SELECT * FROM game_match_player WHERE match_id=#{matchId} ORDER BY seat</select>
+  <insert id="insertPlayer">INSERT INTO game_match_player(match_id,user_id,seat,rated,left_early,create_time)
+    VALUES(#{matchId},#{userId},#{seat},0,0,UTC_TIMESTAMP())</insert>
+  <update id="updatePlayerOutcome">UPDATE game_match_player SET outcome=#{outcome},end_reason=#{endReason},
+    rated=#{rated},rating_delta=#{ratingDelta},left_early=#{leftEarly}
+    WHERE match_id=#{matchId} AND user_id=#{userId}</update>
+  <!-- 大厅互斥只需单条存在性判断，不解析 payload。 -->
+  <select id="liveCount" resultType="int">SELECT COUNT(*) FROM game_match_player p
+    JOIN game_match m ON m.id=p.match_id WHERE p.user_id=#{userId} AND m.status='PLAYING'</select>
+  <update id="markLeftEarly">UPDATE game_match_player SET left_early=1
+    WHERE match_id=#{matchId} AND user_id=#{userId}</update>
+  <select id="stats" resultMap="stats">SELECT <include refid="statsColumns"/> FROM game_player_stats
+    WHERE game_type=#{gameType} AND user_id=#{userId}</select>
+  <insert id="ensureStats">INSERT INTO game_player_stats(game_type,user_id,rating,peak_rating,
+    rated_played,rated_wins,rated_losses,rated_draws,streak,best_streak,
+    ai_played,ai_wins,ai_losses,ai_draws,ai_unfinished,update_time)
+    VALUES(#{gameType},#{userId},1200,1200,0,0,0,0,0,0,0,0,0,0,0,UTC_TIMESTAMP())
+    ON DUPLICATE KEY UPDATE game_type=game_type</insert>
+  <select id="lockStats" resultMap="stats">SELECT <include refid="statsColumns"/> FROM game_player_stats
+    WHERE game_type=#{gameType} AND user_id=#{userId} FOR UPDATE</select>
+  <update id="upsertStats">UPDATE game_player_stats SET rating=#{rating},peak_rating=#{peakRating},
+    rated_played=#{ratedPlayed},rated_wins=#{ratedWins},rated_losses=#{ratedLosses},
+    rated_draws=#{ratedDraws},ai_played=#{aiPlayed},ai_wins=#{aiWins},ai_losses=#{aiLosses},
+    ai_draws=#{aiDraws},ai_unfinished=#{aiUnfinished},streak=#{streak},best_streak=#{bestStreak},
+    update_time=UTC_TIMESTAMP() WHERE game_type=#{gameType} AND user_id=#{userId}</update>
+  <select id="log" resultMap="ratingLog">SELECT * FROM game_rating_log WHERE match_id=#{matchId} AND user_id=#{userId}</select>
+  <insert id="insertRatingLog">INSERT INTO game_rating_log(match_id,user_id,game_type,scored,
+    unscored_reason,side,outcome,end_reason,rating_before,delta,rating_after,left_early,rule,pair_detail,create_time)
+    VALUES(#{matchId},#{userId},#{gameType},#{scored},#{unscoredReason,jdbcType=VARCHAR},
+    #{side},#{outcome,jdbcType=VARCHAR},#{endReason,jdbcType=VARCHAR},#{ratingBefore},#{delta},
+    #{ratingAfter},#{leftEarly},#{rule},#{pairDetail,jdbcType=LONGVARCHAR},UTC_TIMESTAMP())</insert>
+  <!-- 缺失行按 0 处理，避免调用方在结算事务里再补一条查询。 -->
+  <select id="pairCount" resultType="int">SELECT IFNULL((SELECT cnt FROM game_rating_pair_daily
+    WHERE game_type=#{gameType} AND rating_day=DATE(UTC_TIMESTAMP())
+      AND user_low=#{userLow} AND user_high=#{userHigh}),0)</select>
+  <insert id="bumpPair">INSERT INTO game_rating_pair_daily(game_type,rating_day,user_low,user_high,cnt)
+    VALUES(#{gameType},DATE(UTC_TIMESTAMP()),#{userLow},#{userHigh},1)
+    ON DUPLICATE KEY UPDATE cnt=cnt+1</insert>
+  <!-- 唯一跨侧副作用：终局事务内删房；房间已删时两条语句都静默返回 0。 -->
+  <delete id="deleteRoomMembersByMatch">DELETE FROM game_room_member
+    WHERE room_id IN (SELECT id FROM game_room WHERE match_id=#{matchId})</delete>
+  <delete id="deleteRoomByMatch">DELETE FROM game_room WHERE match_id=#{matchId}</delete>
+  <delete id="cleanupMatchPlayers">DELETE FROM game_match_player WHERE match_id IN (
+    SELECT id FROM game_match WHERE status IN ('FINISHED','ABANDONED') AND update_time &lt; #{cutoff}
+    AND NOT EXISTS(SELECT 1 FROM game_ai_job j WHERE j.match_id=game_match.id
+      AND j.phase IN ('QUEUED','ANALYZING','DECIDING')))</delete>
+</mapper>

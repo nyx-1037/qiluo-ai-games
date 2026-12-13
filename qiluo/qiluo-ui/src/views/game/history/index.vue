@@ -1,31 +1,143 @@
 <script setup lang="ts">
 import { computed, onActivated, onBeforeUnmount, onDeactivated, onMounted, ref, watch } from 'vue'
 import { RouterLink, useRoute, useRouter } from 'vue-router'
-import { NAlert, NButton, NInput, NModal, NSelect, NSlider, NTag } from 'naive-ui'
-import { abandonMatch, gameData, gameErrorText, gameRequest, getReplay, listMatches, type ListedMatch } from '@/api/game'
-import type { ApiResponse } from '@/types/api'
-import type { AdventureMatch } from '@/types/adventure'
-import type { GameReplay } from '@/types/game'
+import { NAlert, NButton, NInput, NModal, NPagination, NRadioButton, NRadioGroup, NSelect, NSlider, NTag } from 'naive-ui'
+import { abandonMatch, gameData, gameErrorText, getReplay, listCatalog } from '@/api/game'
+import type { GameCatalog, GameReplay } from '@/types/game'
+import type { HistoryRow, StatsBucket } from '@/types/lobby'
+import type { HistoryFilterState, HistoryResult } from '@/composables/useHistory'
 import GameFeedback from '@/components/game/GameFeedback.vue'
-import MonopolyIcon from '@/components/game/MonopolyIcon.vue'
 import BoardStage from '../BoardStage.vue'
-import { dateLabel, eventNames, gameGlyphs, gameNames, matchPlayPath, replayTimeline, statusNames, useDebouncedQuery, useGamePage, useGameRoute } from '../support'
+import { useHistory } from '@/composables/useHistory'
+import {
+  arenaNames, dateLabel, endReasonNames, eventNames, formatDuration, formatWinRate, matchPlayPath, matchSourceNames,
+  outcomeGlyphs, outcomeNames, replayTimeline, signedNumber, statusNames, unratedReasonNames, useDebouncedQuery, useGameRoute,
+} from '../support'
 import '@/styles/game.scss'
 
 const route = useRoute()
 const router = useRouter()
 const { eligible } = useGameRoute()
-const matches = ref<ListedMatch[]>([])
-const status = ref('ALL')
+const history = useHistory({ eligible })
+const {
+  filters, page, pageSize, rows, total, loading, error, activeFilters, stats, statsLoading, statsError,
+  load, loadStats, setGame, setResult, setArena, setKeyword, setPage, clearAll, applyQuery, retry, retryStats,
+} = history
+
+/* ---------- 游戏筛选：名称全部来自目录，不在前端写死 ---------- */
+const catalog = ref<GameCatalog[]>([])
+const catalogError = ref('')
+const gameOptions = computed(() => [{ label: '全部游戏', value: 'ALL' }, ...catalog.value.map((game) => ({ label: game.name, value: game.type }))])
+
+async function loadCatalog() {
+  if (catalog.value.length) return
+  catalogError.value = ''
+  try {
+    catalog.value = gameData(await listCatalog())
+  } catch (errorValue) {
+    catalogError.value = gameErrorText(errorValue)
+  }
+}
+
+/* ---------- 筛选与地址栏 ---------- */
+const resultOptions = [
+  { label: '全部结果', value: 'ALL' },
+  { label: '进行中', value: 'PLAYING' },
+  { label: '胜', value: 'WIN' },
+  { label: '负', value: 'LOSS' },
+  { label: '和', value: 'DRAW' },
+  { label: '未完成', value: 'UNFINISHED' },
+]
+const onGameFilter = (value: string | number) => setGame(value as HistoryFilterState['gameType'])
+const onResultFilter = (value: string | number) => setResult(value as HistoryResult)
 const search = ref('')
-const query = useDebouncedQuery(search)
-const filtered = computed(() => matches.value.filter((match) => (
-  (status.value === 'ALL' || match.status === status.value)
-  && `${gameNames[match.gameType]} ${match.gameType === 'ADVENTURE' ? match.title : ''} ${match.id}`.toLowerCase().includes(query.value)
-)).sort((a, b) => b.updatedAt.localeCompare(a.updatedAt)))
-const removing = ref<ListedMatch>()
-const abandonCommand = ref('')
-watch(removing, () => { abandonCommand.value = crypto.randomUUID() })
+const debouncedSearch = useDebouncedQuery(search)
+watch(debouncedSearch, () => setKeyword(search.value.trim()))
+
+function writeQuery() {
+  const query: Record<string, string> = {}
+  const current = filters.value
+  if (current.gameType !== 'ALL') query.game = current.gameType
+  if (current.result !== 'ALL') query.result = current.result
+  if (current.arena !== 'ALL') query.arena = current.arena
+  if (current.keyword.trim()) query.keyword = current.keyword.trim()
+  if (page.value > 1) query.page = String(page.value)
+  if (typeof route.query.replay === 'string' && route.query.replay) query.replay = route.query.replay
+  void router.replace({ path: route.path, query }).catch(() => undefined)
+}
+watch([() => filters.value, page], writeQuery, { deep: true })
+
+function clearFilters() {
+  search.value = ''
+  clearAll()
+}
+
+/* ---------- 战绩条 ---------- */
+const statsMode = ref<'solo' | 'multi'>('solo')
+const activeBucket = computed<StatsBucket | null>(() => {
+  const value = stats.value
+  if (!value) return null
+  const gameType = filters.value.gameType
+  if (gameType === 'ADVENTURE') return null
+  if (gameType !== 'ALL') {
+    return value.games.find((game) => game.gameType === gameType)?.[statsMode.value] ?? null
+  }
+  return value[statsMode.value]
+})
+const statsScope = computed(() => {
+  const gameType = filters.value.gameType
+  if (gameType === 'ALL') return '全部游戏'
+  if (gameType === 'ADVENTURE') return '该游戏不写战绩统计'
+  return stats.value?.games.find((game) => game.gameType === gameType)?.gameName ?? '所选游戏'
+})
+
+/* ---------- 列表行文案 ---------- */
+const resultLabel = (row: HistoryRow) => {
+  if (!row.outcome) return row.status === 'PLAYING' ? '进行中' : statusNames[row.status]
+  return `${outcomeNames[row.outcome]}${row.endReason && row.endReason !== 'NORMAL' ? ` · ${endReasonNames[row.endReason]}` : ''}`
+}
+const opponentText = (row: HistoryRow) => {
+  if (row.gameType === 'ADVENTURE') return row.title ?? row.gameName
+  if (row.arena === 'SOLO') return '对 AI'
+  if (!row.opponents.length) return row.opponentCount > 0 ? `${row.opponentCount} 名真人` : '没有其他真人'
+  const suffix = row.opponentCount > row.opponents.length ? ` 等 ${row.opponentCount} 人` : ''
+  return `对 ${row.opponents.join('、')}${suffix}`
+}
+const seatText = (row: HistoryRow) => {
+  if (row.gameType === 'ADVENTURE') return `第 ${row.chapter ?? 1} 章`
+  const seat = row.mySeat != null && row.seatCount != null ? `第 ${row.mySeat + 1} 席 / 共 ${row.seatCount} 席` : ''
+  const moves = row.moveCount != null ? `${row.moveCount} 手` : ''
+  return [seat, moves].filter(Boolean).join(' · ')
+}
+const ratingText = (row: HistoryRow) => {
+  if (row.rated === true && row.ratingDelta != null) return `天梯计分 ${signedNumber(row.ratingDelta)}${row.ratingAfter != null ? `（${row.ratingAfter}）` : ''}`
+  if (row.rated === false) return `不计分${row.unratedReason ? ` · ${unratedReasonNames[row.unratedReason]}` : ''}`
+  return ''
+}
+const canAbandon = (row: HistoryRow) => row.status === 'PLAYING' && row.arena === 'SOLO' && row.gameType !== 'ADVENTURE'
+const canReplay = (row: HistoryRow) => row.gameType !== 'ADVENTURE' && row.replayable && row.status !== 'PLAYING'
+
+/* ---------- 放弃（仅人机进行中） ---------- */
+const removing = ref<HistoryRow | null>(null)
+const abandonBusy = ref(false)
+const actionError = ref('')
+async function remove() {
+  if (!removing.value || abandonBusy.value) return
+  const row = removing.value
+  abandonBusy.value = true
+  actionError.value = ''
+  try {
+    gameData(await abandonMatch(row.id))
+    removing.value = null
+    await Promise.all([load(), loadStats()])
+  } catch (errorValue) {
+    actionError.value = gameErrorText(errorValue)
+  } finally {
+    abandonBusy.value = false
+  }
+}
+
+/* ---------- 回放（沿用既有弹窗与冲突检查，仅数据源改为摘要） ---------- */
 const replay = ref<GameReplay>()
 const replayOpen = ref(false)
 const replayLoading = ref(false)
@@ -50,16 +162,18 @@ const answers = computed(() => [
 ].filter((item) => item.answer))
 const percent = (value?: number) => value != null && Number.isFinite(value) && value >= 0 && value <= 1 ? `${(value * 100).toFixed(1)}%` : '未提供'
 const decisionEvents = computed(() => timeline.value.filter((event) => decisionMap.value.has(event.seq)))
+const replayGameName = computed(() => {
+  const id = replay.value?.match.id
+  return id ? rows.value.find((row) => row.id === id)?.gameName ?? '' : ''
+})
 const onThisPage = () => pageActive && eligible.value && route.path.replace(/\/$/, '') === '/game/history'
-const { loading, busy, error, success, reload, run } = useGamePage(async (signal) => {
-  const response = await listMatches(signal)
-  if (!signal.aborted) matches.value = gameData(response)
-}, eligible)
 
 async function openReplay(id: string) {
   if (!id || !onThisPage() || document.hidden) return
-  const match = matches.value.find((item) => item.id === id)
-  if (match?.gameType === 'ADVENTURE') { await router.push(matchPlayPath(match)); return }
+  const row = rows.value.find((item) => item.id === id)
+  if (!row) return
+  if (row.gameType === 'ADVENTURE') { await router.push(matchPlayPath(row)); return }
+  if (!canReplay(row)) return
   stopPlayback()
   replayController?.abort()
   const current = new AbortController()
@@ -77,11 +191,10 @@ async function openReplay(id: string) {
     if (data.match.status === 'PLAYING') throw new Error('进行中的对局暂不可回放，请返回记录继续对局')
     replayTimeline(data)
     if (data.frames.some((snapshot) => snapshot.type !== data.match.gameType)) throw new Error('回放快照类型不一致，请重新加载')
-    if (data.match.gameType === 'MONOPOLY' && data.frames.some((snapshot) => snapshot.monopoly?.tiles.length !== 40 || !snapshot.monopoly.players.length)) throw new Error('大富翁回放缺少完整公开棋盘，请重新加载')
     if (!Array.isArray(data.decisions)) throw new Error('回放缺少策略记录字段，请重新加载')
     replay.value = data
-  } catch (e) {
-    if (!current.signal.aborted && replayController === current) replayError.value = gameErrorText(e)
+  } catch (errorValue) {
+    if (!current.signal.aborted && replayController === current) replayError.value = gameErrorText(errorValue)
   } finally {
     if (replayController === current) { replayLoading.value = false; replayController = undefined }
   }
@@ -125,29 +238,19 @@ function closeReplay(removeQuery = false) {
     void router.replace({ query: nextQuery }).catch(() => undefined)
   }
 }
-async function remove() {
-  if (!removing.value) return
-  const target = removing.value
-  const id = target.id
-  const ok = await run(async (signal) => {
-    const data = target.gameType === 'ADVENTURE'
-      ? gameData(await gameRequest.post<ApiResponse<AdventureMatch>>(`/game/adventures/${encodeURIComponent(id)}/abandon`, { commandId: abandonCommand.value, expectedVersion: target.version }, { signal }))
-      : gameData(await abandonMatch(id, signal))
-    if (!signal.aborted) matches.value = matches.value.map((match) => match.id === id ? data : match)
-  }, '对局已放弃')
-  if (ok) removing.value = undefined
-}
 function openQueryReplay() {
   if (!onThisPage() || document.hidden || loading.value) return
   const value = route.query.replay
   const target = typeof value === 'string' ? value : ''
   if (!target) { if (handledQuery) closeReplay(); handledQuery = ''; return }
+  // 摘要行未就绪时不能消费 ?replay=：否则 handledQuery 会记住一个从未打开的目标。
+  if (!rows.value.length) return
   if (target === handledQuery) return
   handledQuery = target
   void openReplay(target)
 }
 function activate() { pageActive = true; openQueryReplay() }
-function deactivate() { pageActive = false; closeReplay(); removing.value = undefined; handledQuery = '' }
+function deactivate() { pageActive = false; closeReplay(); removing.value = null; handledQuery = '' }
 function visibility() {
   if (document.hidden) { stopPlayback(); cancelReplayRequest(); return }
   if (!onThisPage()) return
@@ -156,9 +259,30 @@ function visibility() {
 }
 watch(speed, () => { if (autoplay.value) nextFrame() })
 watch(loading, (value) => { if (!value) openQueryReplay() })
-watch(eligible, (value) => { if (!value) { closeReplay(); removing.value = undefined; handledQuery = '' } }, { flush: 'sync' })
+watch(eligible, (value) => { if (!value) { closeReplay(); removing.value = null; handledQuery = '' } }, { flush: 'sync' })
 watch(() => [route.path, route.query.replay], openQueryReplay, { flush: 'post' })
-onMounted(() => { document.addEventListener('visibilitychange', visibility); activate() })
+
+/* ---------- 首屏 ---------- */
+const initialized = ref(false)
+const initializing = ref(true)
+async function initialize() {
+  if (initialized.value || !eligible.value) return
+  initialized.value = true
+  try {
+    await loadCatalog()
+    applyQuery(route.query, [...catalog.value.map((game) => game.type), 'ADVENTURE'])
+    search.value = filters.value.keyword
+    await Promise.all([load(), loadStats()])
+  } finally {
+    initializing.value = false
+  }
+}
+watch(eligible, (value) => { if (value) void initialize() })
+onMounted(() => {
+  document.addEventListener('visibilitychange', visibility)
+  activate()
+  void initialize()
+})
 onActivated(activate)
 onDeactivated(deactivate)
 onBeforeUnmount(() => { deactivate(); document.removeEventListener('visibilitychange', visibility) })
@@ -166,32 +290,128 @@ onBeforeUnmount(() => { deactivate(); document.removeEventListener('visibilitych
 
 <template>
   <main class="ql-game-page">
-    <header class="ql-page-heading"><div><router-link to="/game/plaza" class="ql-back">← 游戏广场</router-link><h1>对局记录</h1><p>继续未完的对局，或者重新发现那一步的精彩。</p></div><n-button :loading="loading" :disabled="busy" @click="reload">刷新记录</n-button></header>
-    <div class="ql-section-heading"><n-select v-model:value="status" class="ql-filter-select" aria-label="对局状态" :options="[{ label: '全部状态', value: 'ALL' }, ...Object.entries(statusNames).map(([value, label]) => ({ label, value }))]" /><n-input v-model:value="search" class="ql-search" clearable placeholder="搜索游戏或对局编号" aria-label="搜索对局" /></div>
-    <game-feedback :loading="loading" :error="error" :success="success" :empty="!filtered.length" empty-text="没有符合条件的对局。去广场开启第一局吧。" @retry="reload" />
-    <div v-if="!loading" class="ql-history-list">
-      <article v-for="match in filtered" :key="match.id" class="ql-history-row ql-panel">
+    <header class="ql-page-heading">
+      <div><router-link to="/game/plaza" class="ql-back">← 游戏广场</router-link><h1>对局记录</h1><p>继续未完的对局，或者重新发现那一步的精彩。</p></div>
+      <n-button :loading="loading" @click="load">刷新记录</n-button>
+    </header>
+
+    <div class="ql-history-filters">
+      <n-select :value="filters.gameType" class="ql-filter-select" aria-label="按游戏筛选" :options="gameOptions" @update:value="onGameFilter" />
+      <n-select :value="filters.result" class="ql-filter-select" aria-label="按结果筛选" :options="resultOptions" @update:value="onResultFilter" />
+      <n-radio-group :value="filters.arena" aria-label="按模式筛选" @update:value="value => setArena(value === 'SOLO' || value === 'MULTI' ? value : 'ALL')">
+        <n-radio-button value="ALL">全部模式</n-radio-button>
+        <n-radio-button value="SOLO">人机</n-radio-button>
+        <n-radio-button value="MULTI">联机</n-radio-button>
+      </n-radio-group>
+      <n-input v-model:value="search" class="ql-search" clearable placeholder="搜索游戏、对手或对局编号" aria-label="搜索对局" />
+      <n-button v-if="activeFilters" text type="primary" @click="clearFilters">清除筛选</n-button>
+    </div>
+    <p v-if="catalogError" class="ql-muted" role="status">游戏目录暂时无法加载，筛选仅显示全部游戏。<n-button text @click="loadCatalog">重试</n-button></p>
+
+    <section class="ql-history-stats ql-panel" aria-label="我的战绩">
+      <div class="ql-section-heading">
+        <div class="ql-actions">
+          <n-radio-group :value="statsMode" aria-label="统计口径" @update:value="value => statsMode = value === 'multi' ? 'multi' : 'solo'">
+            <n-radio-button value="solo">人机</n-radio-button>
+            <n-radio-button value="multi">联机</n-radio-button>
+          </n-radio-group>
+          <span class="ql-muted">范围：{{ statsScope }}</span>
+        </div>
+        <span v-if="statsLoading" class="ql-muted" role="status">统计加载中…</span>
+      </div>
+      <p v-if="statsError" class="ql-muted" role="status">战绩统计暂时无法加载。<n-button text @click="retryStats">重试</n-button></p>
+      <template v-else-if="activeBucket">
+        <div class="ql-metric-grid">
+          <div class="ql-metric ql-panel"><strong>{{ activeBucket.played }}</strong><span>总场次</span></div>
+          <div class="ql-metric ql-panel"><strong>{{ activeBucket.wins }}</strong><span>胜</span></div>
+          <div class="ql-metric ql-panel"><strong>{{ activeBucket.losses }}</strong><span>负</span></div>
+          <div class="ql-metric ql-panel"><strong>{{ activeBucket.draws }}</strong><span>和</span></div>
+        </div>
+        <p class="ql-muted">胜率 {{ formatWinRate(activeBucket.winRate) }} · 未完成 {{ activeBucket.unfinished }}</p>
+      </template>
+      <p v-else-if="filters.gameType === 'ADVENTURE'" class="ql-muted">该游戏只出现在对局列表，不写战绩统计。</p>
+      <details v-if="!statsError && stats?.games.length" class="ql-history-stats-detail">
+        <summary>各游戏战绩</summary>
+        <div class="ql-data-scroll">
+          <table class="ql-data-table">
+            <thead><tr><th>游戏</th><th>人机场次</th><th>人机胜率</th><th>联机场次</th><th>联机胜率</th></tr></thead>
+            <tbody>
+              <tr v-for="game in stats.games" :key="game.gameType">
+                <td><button type="button" class="ql-text-link" @click="setGame(game.gameType)">{{ game.gameName }}</button></td>
+                <td>{{ game.solo.played }}</td>
+                <td>{{ formatWinRate(game.solo.winRate) }}</td>
+                <td>{{ game.multi.played }}</td>
+                <td>{{ formatWinRate(game.multi.winRate) }}</td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
+      </details>
+    </section>
+
+    <game-feedback
+      :loading="loading || initializing" :error="error" :empty="!error && !loading && !initializing && !rows.length"
+      :empty-text="activeFilters ? '没有符合筛选条件的对局。' : '你还没有对局记录。去广场开一局，或到大厅找人对战。'"
+      @retry="retry"
+    >
+      <div class="ql-actions ql-history-empty">
+        <template v-if="activeFilters"><n-button type="primary" @click="clearFilters">清除筛选</n-button></template>
+        <template v-else><router-link class="ql-link-button" to="/game/plaza">去游戏广场</router-link><router-link class="ql-link-button" to="/game/lobby">去联机大厅</router-link></template>
+      </div>
+    </game-feedback>
+    <div v-if="error" class="ql-actions ql-history-error-actions">
+      <router-link class="ql-link-button" to="/game/plaza">返回游戏广场</router-link>
+      <router-link class="ql-link-button" to="/game/lobby">去联机大厅</router-link>
+    </div>
+
+    <div v-if="!loading && !initializing && !error && rows.length" class="ql-history-list">
+      <article v-for="row in rows" :key="row.id" class="ql-history-row ql-panel">
         <div class="ql-history-game">
-          <span class="ql-game-glyph ql-monopoly-skin"><monopoly-icon v-if="match.gameType === 'MONOPOLY'" kind="house" /><template v-else>{{ gameGlyphs[match.gameType] }}</template></span>
-          <div><h3>{{ gameNames[match.gameType] }} <n-tag size="small" :type="match.status === 'PLAYING' ? 'info' : 'default'">{{ statusNames[match.status] }}</n-tag></h3>
-            <p class="ql-muted">{{ dateLabel(match.updatedAt) }} · {{ match.gameType === 'ADVENTURE' ? `第 ${match.chapter} / ${match.chapterCount} 章` : `最近 ${match.moves.length} 条动作` }}</p>
-            <p class="ql-muted">{{ match.ruleVersion }}</p>
+          <span class="ql-game-glyph" aria-hidden="true">{{ row.gameName.slice(0, 1) }}</span>
+          <div>
+            <h3>
+              {{ row.gameName }}
+              <n-tag v-if="row.variantLabel" size="small">{{ row.variantLabel }}</n-tag>
+              <n-tag v-if="row.gameType !== 'ADVENTURE'" size="small" :type="row.arena === 'MULTI' ? 'info' : 'default'">{{ arenaNames[row.arena] }}</n-tag>
+              <n-tag v-if="row.leftEarly" size="small" type="warning">中途离场</n-tag>
+              <n-tag v-if="row.source" size="small">{{ matchSourceNames[row.source] }}</n-tag>
+            </h3>
+            <p class="ql-muted">{{ dateLabel(row.updatedAt) }} · {{ formatDuration(row.durationMs) }}</p>
+            <p class="ql-muted">{{ seatText(row) }}</p>
           </div>
         </div>
-        <div class="ql-history-summary"><strong>{{ match.result || (match.gameType === 'ADVENTURE' ? match.title : match.status === 'PLAYING' ? '你的搭档在等你' : '对局已归档') }}</strong><p class="ql-muted ql-truncate">编号 {{ match.id }}</p></div>
+        <div class="ql-history-summary">
+          <strong>
+            <span v-if="row.outcome" aria-hidden="true">{{ outcomeGlyphs[row.outcome] }}</span>
+            {{ resultLabel(row) }}
+          </strong>
+          <p class="ql-muted ql-truncate">{{ opponentText(row) }}</p>
+          <p v-if="ratingText(row)" class="ql-muted">{{ ratingText(row) }}</p>
+          <p v-else-if="row.status !== 'PLAYING'" class="ql-muted">{{ statusNames[row.status] }}</p>
+        </div>
         <div class="ql-actions">
-          <template v-if="match.status === 'PLAYING'"><router-link :to="matchPlayPath(match)" class="ql-link-button">{{ match.gameType === 'ADVENTURE' ? '继续故事 →' : '继续对局 →' }}</router-link><n-button quaternary type="error" :disabled="busy" @click="removing = match">放弃</n-button></template>
-          <router-link v-else-if="match.gameType === 'ADVENTURE'" :to="matchPlayPath(match)" class="ql-link-button">阅读存档</router-link>
-          <n-button v-else @click="openReplay(match.id)">逐步回放</n-button>
+          <template v-if="row.status === 'PLAYING'">
+            <router-link :to="matchPlayPath(row)" class="ql-link-button">{{ row.gameType === 'ADVENTURE' ? '继续故事 →' : '继续对局 →' }}</router-link>
+            <n-button v-if="canAbandon(row)" quaternary type="error" @click="removing = row">放弃</n-button>
+          </template>
+          <router-link v-else-if="row.gameType === 'ADVENTURE'" :to="matchPlayPath(row)" class="ql-link-button">阅读存档</router-link>
+          <n-button v-else-if="canReplay(row)" @click="openReplay(row.id)">逐步回放</n-button>
         </div>
       </article>
     </div>
+    <n-pagination
+      v-if="!loading && !initializing && total > pageSize" :page="page" :item-count="total" :page-size="pageSize"
+      :page-slot="5" class="ql-history-pagination" @update:page="setPage"
+    />
+
+    <footer class="ql-footnote"><span>只保留最近 90 天的对局记录，战绩统计不受影响。</span><span>共 {{ total }} 局</span></footer>
+
     <n-modal :show="replayOpen" preset="card" title="对局回放" class="ql-game-dialog ql-replay-dialog" @update:show="value => { if (!value) closeReplay(true) }">
       <game-feedback :loading="replayLoading" :error="replayError" :empty="!replay?.events.length" empty-text="这场对局暂无可用的回放事件" @retry="retryReplay" />
       <template v-if="replay && currentFrame && currentEvent">
-        <div class="ql-replay-meta"><strong>{{ gameNames[replay.match.gameType] }}</strong><span>{{ replay.match.result || '按已保存事件回放，不重新掷骰或调用模型' }}</span><n-tag v-if="replay.match.simulated" size="small" type="warning">模拟对局 / 模拟策略</n-tag></div>
+        <div class="ql-replay-meta"><strong>{{ replayGameName || replay.match.gameType }}</strong><span>{{ replay.match.result || '按已保存事件回放，不重新掷骰或调用模型' }}</span><n-tag v-if="replay.match.simulated" size="small" type="warning">模拟对局 / 模拟策略</n-tag></div>
         <board-stage :key="replay.match.id" :state="currentFrame" :seats="replay.match.seats" :human-seat="replay.match.humanSeat" readonly disabled reduced-motion />
-        <div class="ql-replay-current" aria-live="polite"><strong>事件 {{ currentEvent.seq }} · {{ eventNames[currentEvent.eventType] }}</strong><p>{{ currentMove?.text || (currentEvent.eventType === 'SETTINGS' ? '配置已更新，棋盘保持该事件保存的状态。' : '服务端已保存快照') }}</p><p class="ql-muted">规则 {{ currentEvent.ruleVersion }} · 配置 v{{ currentEvent.configVersion }}</p><p v-if="currentMove" class="ql-muted">席位 {{ currentMove.seat + 1 }} · {{ dateLabel(currentMove.createdAt) }} · 来源 {{ currentMove.source || '未记录' }}</p><p v-if="currentEvent.randomEvent?.diceValues?.length">已保存双骰：{{ currentEvent.randomEvent.diceValues.join(' + ') }} 点</p><p v-else-if="currentEvent.randomEvent?.dice != null">已保存随机结果：骰子 {{ currentEvent.randomEvent.dice }} 点</p></div>
+        <div class="ql-replay-current" aria-live="polite"><strong>事件 {{ currentEvent.seq }}</strong><p>{{ currentMove?.text || (currentEvent.eventType === 'SETTINGS' ? '配置已更新，棋盘保持该事件保存的状态。' : '服务端已保存快照') }}</p><p class="ql-muted">规则 {{ currentEvent.ruleVersion }} · 配置 v{{ currentEvent.configVersion }}</p><p v-if="currentMove" class="ql-muted">席位 {{ currentMove.seat + 1 }} · {{ dateLabel(currentMove.createdAt) }} · 来源 {{ currentMove.source || '未记录' }}</p><p v-if="currentEvent.randomEvent?.diceValues?.length">已保存双骰：{{ currentEvent.randomEvent.diceValues.join(' + ') }} 点</p><p v-else-if="currentEvent.randomEvent?.dice != null">已保存随机结果：骰子 {{ currentEvent.randomEvent.dice }} 点</p></div>
         <section class="ql-panel ql-panel-body ql-decision-panel" aria-label="结束后策略摘要">
           <h3>结束后策略摘要</h3><n-alert type="info" :show-icon="false" class="ql-feedback">仅展示公开摘要、候选选择分布与模型置信度；它们不是胜率，也不是私有思考链。</n-alert>
           <p v-if="!currentDecision" class="ql-muted">当前事件没有模型策略记录（开局、设置、玩家动作或规则直达均可能没有记录）。</p>
@@ -205,6 +425,17 @@ onBeforeUnmount(() => { deactivate(); document.removeEventListener('visibilitych
         <div class="ql-replay-controls"><div class="ql-actions ql-between"><span class="mono">事件 {{ frame + 1 }} / {{ timeline.length }}</span><span class="ql-muted">{{ currentFrame.finished ? '终局快照' : `当前席位 ${currentFrame.turn + 1}` }}</span></div><n-slider :value="frame" :min="0" :max="Math.max(0, timeline.length - 1)" :step="1" :tooltip="false" :disabled="timeline.length < 2" aria-label="回放进度" @update:value="seek" /><div class="ql-actions"><n-button :disabled="frame === 0" @click="seek(frame - 1)">上一步</n-button><n-button type="primary" :disabled="timeline.length < 2" @click="togglePlayback">{{ autoplay ? '暂停' : '自动播放' }}</n-button><n-button :disabled="frame >= timeline.length - 1" @click="seek(frame + 1)">下一步</n-button><n-select v-model:value="speed" class="ql-playback-speed" aria-label="回放速度" :options="[{ label: '0.5×', value: 2400 }, { label: '1×', value: 1200 }, { label: '2×', value: 600 }]" /></div></div>
       </template>
     </n-modal>
-    <n-modal :show="!!removing" preset="card" title="放弃这场对局？" class="ql-game-dialog ql-dialog-small" :closable="!busy" :mask-closable="!busy" :close-on-esc="!busy" @update:show="value => { if (!value) removing = undefined }"><p>放弃后不能继续。如果只是暂时离开，不需要放弃对局。</p><p v-if="error" role="alert" class="ql-error-text">{{ error }}</p><div class="ql-actions ql-end"><n-button :disabled="busy" @click="removing = undefined">保留对局</n-button><n-button type="error" :loading="busy" @click="remove">确认放弃</n-button></div></n-modal>
+
+    <n-modal :show="!!removing" preset="card" title="放弃这场对局？" class="ql-game-dialog ql-dialog-small" :closable="!abandonBusy" :mask-closable="!abandonBusy" :close-on-esc="!abandonBusy" @update:show="value => { if (!value) removing = null }"><p>放弃后不能继续。如果只是暂时离开，不需要放弃对局。</p><p v-if="actionError" role="alert" class="ql-error-text">{{ actionError }}</p><div class="ql-actions ql-end"><n-button :disabled="abandonBusy" @click="removing = null">保留对局</n-button><n-button type="error" :loading="abandonBusy" @click="remove">确认放弃</n-button></div></n-modal>
   </main>
 </template>
+
+<style scoped>
+.ql-history-filters { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-bottom: 16px; }
+.ql-history-stats { padding: 16px; margin-bottom: 16px; display: grid; gap: 12px; }
+.ql-history-stats .ql-metric-grid { margin-bottom: 0; }
+.ql-history-stats-detail summary { min-height: 44px; padding: 8px 0; cursor: pointer; font-weight: 600; }
+.ql-history-empty { justify-content: center; margin-top: 12px; }
+.ql-history-error-actions { justify-content: center; margin-top: 8px; }
+.ql-history-pagination { justify-content: center; margin-top: 12px; }
+</style>

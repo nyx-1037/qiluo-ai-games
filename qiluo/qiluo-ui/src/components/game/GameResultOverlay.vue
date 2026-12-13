@@ -11,9 +11,18 @@ const props = withDefaults(defineProps<{
   title: string
   detail?: string
   reducedMotion?: boolean
+  /** 小标题可由调用方覆盖（例如“结算 · 未完成”）。 */
+  eyebrow?: string
+  /** 次要按钮文案；多人局使用“再匹配”。 */
+  againLabel?: string
+  /** 对手离场的胜利不播放庆祝特效。 */
+  celebrate?: boolean
 }>(), {
   detail: '',
   reducedMotion: false,
+  eyebrow: '',
+  againLabel: '再来一局',
+  celebrate: true,
 })
 
 const emit = defineEmits<{ close: []; again: [] }>()
@@ -26,8 +35,8 @@ const EYEBROWS: Record<ResultOutcome, string> = {
 }
 
 const canvas = ref<HTMLCanvasElement>()
-const fxEnabled = computed(() => props.show && props.outcome === 'win' && !props.reducedMotion)
-const eyebrow = computed(() => EYEBROWS[props.outcome])
+const fxEnabled = computed(() => props.show && props.outcome === 'win' && props.celebrate && !props.reducedMotion)
+const eyebrow = computed(() => props.eyebrow || EYEBROWS[props.outcome])
 let fx: ResultFxHandle | null = null
 
 function stopFx() {
@@ -64,7 +73,7 @@ onBeforeUnmount(stopFx)
         <p v-if="detail" class="ql-result-overlay__detail">{{ detail }}</p>
         <div class="ql-result-overlay__actions">
           <button type="button" class="ql-result-overlay__button" data-action="close" aria-label="关闭结算浮层，查看棋盘" @click="emit('close')">查看棋盘</button>
-          <button type="button" class="ql-result-overlay__button ql-result-overlay__button--primary" data-action="again" aria-label="再来一局" @click="emit('again')">再来一局</button>
+          <button type="button" class="ql-result-overlay__button ql-result-overlay__button--primary" data-action="again" :aria-label="againLabel" @click="emit('again')">{{ againLabel }}</button>
         </div>
       </div>
     </div>

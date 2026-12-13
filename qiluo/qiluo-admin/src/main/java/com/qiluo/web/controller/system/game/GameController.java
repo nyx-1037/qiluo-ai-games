@@ -97,6 +97,12 @@ public class GameController {
     return AjaxResult.success(games.requestAi(SecurityUtils.getUserId(), id, input.expectedVersion()));
   }
 
+  @PostMapping("/matches/{id}/autopilot")
+  @PreAuthorize("@ss.hasPermi('game:match:play')")
+  public AjaxResult autopilot(@PathVariable String id, @Valid @RequestBody Autopilot input) {
+    return AjaxResult.success(games.autopilot(SecurityUtils.getUserId(), id, input));
+  }
+
   @PostMapping("/matches/{id}/settings")
   @PreAuthorize("@ss.hasPermi('game:match:play')")
   public AjaxResult settings(@PathVariable String id, @Valid @RequestBody Settings input) {

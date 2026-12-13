@@ -5,11 +5,14 @@ import { catalog, gameRoutes, playerPermissions, scenarios, seedAgents, seedMode
 import { command, ensure, failure, integer, object, success, type MockResponse } from './protocol'
 import { agentInput, createInput, modelInput, settingsInput } from './validation'
 import { createAdventureMockService } from './adventure'
+import { createLobbyMock } from './lobby'
 
 interface MatchRecord {
   match: GameMatch
   position: Position
   agents: GameAgent[]
+  /** 开启托管时快照的代打智能体；之后的编辑或删除不影响进行中的对局。 */
+  host?: { enabled: boolean; agent: GameAgent }
   frames: GameState[]
   events: GameReplayEvent[]
   decisions: GameReplay['decisions']
@@ -31,6 +34,8 @@ interface UserState {
 }
 export interface MockRequest { method: string; path: string; authorization?: string; body?: unknown }
 const pending = (record: MatchRecord) => !!record.match.job && ['QUEUED', 'ANALYZING', 'DECIDING'].includes(record.match.job.phase)
+/** 用户没有任何个人智能体时的托管兜底人设，不写入个人智能体列表。 */
+const builtinHost: GameAgent = { name: '七洛托管', avatar: 'orbit', personality: '稳健', description: 'simulated · 内置托管，只使用该席位可见的信息与合法候选', difficulty: 3, textModelId: null, decisionModelId: null }
 const simulated = <T extends object>(value: T): T & { simulated: true } => ({ ...structuredClone(value), simulated: true })
 const today = () => new Date().toISOString().slice(0, 10)
 const timestamp = () => new Date().toISOString()
@@ -42,10 +47,15 @@ const routes: [string, RegExp][] = [
   ['POST', /^\/dashboard\/notices\/(read-all|read\/\d+)$/],
   ['GET', /^\/game\/(catalog(?:\/[^/]+)?|models|agents|matches)$/],
   ['POST', /^\/game\/(agents|matches)$/], ['PUT', /^\/game\/agents$/], ['DELETE', /^\/game\/agents\/\d+$/],
+  ['GET', /^\/game\/(lobby\/rooms|lobby\/me|matchmaking|leaderboard|history(?:\/stats)?|sessions)$/],
+  ['GET', /^\/game\/rooms\/[^/]+$/],
+  ['POST', /^\/game\/(lobby\/rooms(?:\/join)?|matchmaking)$/],
+  ['POST', /^\/game\/rooms\/[^/]+\/(?:ready|ai-fill|leave|start|cancel-start)$/],
+  ['DELETE', /^\/game\/matchmaking$/],
   ['GET', /^\/game\/adventures\/(?:scripts|[^/]+(?:\/(?:updates|content))?)$/],
   ['POST', /^\/game\/adventures(?:\/[^/]+\/(?:actions|abandon))?$/],
   ['GET', /^\/game\/matches\/[^/]+(?:\/(updates|replay))?$/],
-  ['POST', /^\/game\/matches\/[^/]+\/(actions|ai-turns|settings|abandon)$/],
+  ['POST', /^\/game\/matches\/[^/]+\/(actions|ai-turns|settings|abandon|autopilot)$/],
   ['GET', /^\/system\/gameModel$/], ['POST', /^\/system\/gameModel$/], ['PUT', /^\/system\/gameModel$/],
   ['DELETE', /^\/system\/gameModel\/\d+$/], ['POST', /^\/system\/gameModel\/\d+\/test$/],
   ['GET', /^\/monitor\/gameAi\/(calls|quota)$/], ['PUT', /^\/monitor\/gameAi\/quota$/],
@@ -64,6 +74,22 @@ export function createGameMockService(options: { random?: Random } = {}) {
   const adventures = new Map<MockUser, ReturnType<typeof createAdventureMockService>>([
     ['mock-admin', createAdventureMockService()], ['mock-player', createAdventureMockService()],
   ])
+  /** 单人局与房间/匹配共用 GET /game/sessions；大厅只负责排序与联机会话。 */
+  const lobby = createLobbyMock({
+    profiles: { 'mock-admin': { name: '模拟管理员（simulated）', avatar: null }, 'mock-player': { name: '模拟玩家（simulated）', avatar: null } },
+    random,
+    extraSessions: (name) => [...users.get(name)!.matches.values()]
+      .filter((record) => record.match.status === 'PLAYING')
+      .map((record) => ({
+        matchId: record.match.id, gameType: record.match.gameType,
+        gameName: catalog.find((game) => game.type === record.match.gameType)?.name ?? record.match.gameType,
+        arena: record.match.arena ?? 'SOLO', status: 'PLAYING' as const,
+        mySeat: record.match.mySeat ?? record.match.humanSeat,
+        myTurn: record.position.state.turn === (record.match.mySeat ?? record.match.humanSeat),
+        hosted: record.host?.enabled === true, version: record.match.version, opponentCount: 0,
+        title: null, chapter: null, updatedAt: record.match.updatedAt,
+      })),
+  })
   let models = new Map(seedModels().map((model) => [model.id!, model]))
   let nextModel = Math.max(...models.keys()) + 1
   let quota = seedQuota()
@@ -72,7 +98,11 @@ export function createGameMockService(options: { random?: Random } = {}) {
   let disposed = false
 
   function view(record: MatchRecord): GameMatch {
+    const host = record.host?.agent
     return { ...structuredClone(record.match), state: publicState(record.position.state, record.match.humanSeat),
+      // 与服务端一致：视图只公开人设，不包含代打智能体的模型编号与描述。
+      autopilot: record.host && host ? { enabled: record.host.enabled, ...(host.id != null ? { id: host.id } : {}),
+        name: host.name, avatar: host.avatar, personality: host.personality } : null,
       canConfigure: record.match.status === 'PLAYING' && !pending(record) && canConfigure(record.position.state), moves: structuredClone(record.match.moves.slice(-100)) }
   }
   function owned(user: UserState, id: string): MatchRecord {
@@ -103,7 +133,7 @@ export function createGameMockService(options: { random?: Random } = {}) {
     record.release?.()
     record.release = undefined
   }
-  function commit(record: MatchRecord, action: GameAction, source: string) {
+  function commit(record: MatchRecord, action: GameAction, source: string, hosted = false) {
     const seat = record.position.state.turn
     const result = applyAction(record.position, action, random)
     record.position = result.position
@@ -111,7 +141,7 @@ export function createGameMockService(options: { random?: Random } = {}) {
     match.state = result.position.state
     match.version += 1
     match.updatedAt = timestamp()
-    match.moves.push({ seq: match.version, seat, text: result.text, action: result.action, source, createdAt: match.updatedAt })
+    match.moves.push({ seq: match.version, seat, text: result.text, action: result.action, source, createdAt: match.updatedAt, ...(hosted ? { hosted: true } : {}) })
     match.moves = match.moves.slice(-100)
     if (match.state.finished) {
       match.status = 'FINISHED'
@@ -129,9 +159,10 @@ export function createGameMockService(options: { random?: Random } = {}) {
       }
     }
   }
-  function selectedModel(user: UserState, record: MatchRecord, kind: GameModel['kind']): GameModel | undefined {
+  function selectedModel(user: UserState, record: MatchRecord, kind: GameModel['kind'], hosted = false): GameModel | undefined {
     const index = record.match.seats.filter((seat) => !seat.human).findIndex((seat) => seat.seat === record.position.state.turn)
-    const agent = record.agents[index]
+    // 托管回合沿用快照的代打智能体，不读取对手席位的模型配置。
+    const agent = hosted ? record.host?.agent : record.agents[index]
     const id = kind === 'TEXT' ? agent?.textModelId : agent?.decisionModelId
     const model = id == null ? [...models.values()].find((item) => item.kind === kind && item.enabled && item.defaultModel && user.scenario !== 'no-default') : models.get(id)
     if (!model?.enabled || model.kind !== kind) return undefined
@@ -176,7 +207,9 @@ export function createGameMockService(options: { random?: Random } = {}) {
     if (record.aiVersions.has(data.expectedVersion)) return success(view(record))
     version(record, data.expectedVersion)
     playable(record)
-    ensure(record.position.state.turn !== record.match.humanSeat && !pending(record), '当前不是可创建任务的 AI 回合', 409)
+    // 人类回合只有在开启托管后才允许创建任务，且只能由代打智能体执行。
+    const hosted = record.position.state.turn === record.match.humanSeat
+    ensure((!hosted || record.host?.enabled === true) && !pending(record), '当前不是可创建任务的 AI 回合', 409)
     const scene = user.scenario
     const action = chooseAiAction(record.position)
     const state = record.position.state
@@ -194,7 +227,7 @@ export function createGameMockService(options: { random?: Random } = {}) {
     const started = Date.now()
     const blocked = user.usage.active >= quota.concurrency
     const jobCalls: GameCall[] = []
-    const selected = { TEXT: selectedModel(user, record, 'TEXT'), DECISION: selectedModel(user, record, 'DECISION') }
+    const selected = { TEXT: selectedModel(user, record, 'TEXT', hosted), DECISION: selectedModel(user, record, 'DECISION', hosted) }
     const mode = record.match.mode
     let reason = blocked ? '模拟并发额度不足' : ''
     let released = false
@@ -205,7 +238,8 @@ export function createGameMockService(options: { random?: Random } = {}) {
       user.usage.active -= 1
       jobCalls.filter((call) => call.status === 'PENDING').forEach((call) => settle(call, scene, Date.now() - started, true))
     }
-    record.match.job = { id: jobId, phase: 'QUEUED', source: localMonopoly ? 'LOCAL' : 'simulated', message: 'simulated · 已排队，等待本地模拟', startedAt: timestamp(), elapsedMs: 0 }
+    record.match.job = { id: jobId, phase: 'QUEUED', source: localMonopoly ? 'LOCAL' : 'simulated', message: 'simulated · 已排队，等待本地模拟', startedAt: timestamp(), elapsedMs: 0,
+      seat: record.position.state.turn, version: record.match.version, ...(hosted ? { autopilot: true } : {}) }
     record.aiVersions.add(data.expectedVersion)
     const invoke = (kind: GameModel['kind']) => {
       if (localMonopoly || direct || (kind === 'TEXT' && mode === 'DECISION_ONLY') || (kind === 'DECISION' && mode === 'TEXT_ONLY')) return
@@ -233,7 +267,7 @@ export function createGameMockService(options: { random?: Random } = {}) {
       try {
         // 任务仅完成绑定版本的一步，绝不自动递归创建下一回合。
         ensure(record.match.version === data.expectedVersion, '任务局面已失效', 409)
-        commit(record, action, source)
+        commit(record, action, source, hosted)
         if (!direct) record.decisions.push({ seq: record.match.version, detail })
         jobCalls.forEach((call) => settle(call, scene, Date.now() - started))
       } catch { phase = 'CANCELLED'; message = '模拟任务已取消，请同步局面' }
@@ -247,6 +281,7 @@ export function createGameMockService(options: { random?: Random } = {}) {
 
   function createMatch(name: MockUser, user: UserState, input: unknown) {
     const data = createInput(input)
+    ensure(['GOMOKU', 'DOUDIZHU', 'AEROPLANE', 'MONOPOLY', 'XIANGQI'].includes(data.gameType), '本地模拟暂未支持该游戏的规则')
     ensure(!user.adventureCreates.has(data.commandId), '该命令已用于创建文字冒险', 409)
     const existing = user.creates.get(data.commandId)
     if (existing) return success(view(owned(user, existing)))
@@ -280,6 +315,7 @@ export function createGameMockService(options: { random?: Random } = {}) {
       return success(view(record))
     }
     if (action === 'ai-turns') return requestAi(name, user, record, input)
+    if (action === 'autopilot') return autopilot(user, record, input)
     if (action === 'abandon') {
       if (record.match.status !== 'PLAYING') return success(view(record))
       cancel(record)
@@ -322,6 +358,44 @@ export function createGameMockService(options: { random?: Random } = {}) {
       commit(record, data.action as GameAction, 'HUMAN')
     }
     record.commands.add(id)
+    return success(view(record))
+  }
+
+  /** 与服务端一致：版本中性开关、开启时快照代打智能体、接管即取消在途托管任务。 */
+  function autopilot(user: UserState, record: MatchRecord, input: unknown) {
+    const data = object(input)
+    ensure(integer(data.expectedVersion, 0, Number.MAX_SAFE_INTEGER), 'expectedVersion 必须为非负整数')
+    ensure(typeof data.enabled === 'boolean', '托管开关不合法')
+    const agentId = data.agentId == null ? undefined : data.agentId as number
+    ensure(agentId === undefined || integer(agentId, 1, Number.MAX_SAFE_INTEGER), '智能体编号不合法')
+    version(record, data.expectedVersion)
+    playable(record)
+    const job = record.match.job
+    const running = pending(record) && job?.autopilot === true
+    const previous = record.host?.agent
+    if (data.enabled) {
+      // 每回合每席位只有一条任务：被接管取消的托管回合必须由玩家手动完成。
+      const cancelledHere = job?.phase === 'CANCELLED' && job.autopilot === true && job.version === record.match.version
+      ensure(record.host?.enabled === true || !cancelledHere, '本回合托管任务已取消，请手动完成本回合后再开启托管', 409)
+      let agent = previous
+      if (agentId !== undefined) {
+        ensure(user.agents.has(agentId), '智能体不存在或无权访问', 404)
+        agent = user.agents.get(agentId)
+      }
+      agent ??= [...user.agents.values()][0] ?? builtinHost
+      const unchanged = record.host?.enabled === true && agent.id === previous?.id
+      if (!unchanged) {
+        ensure(!running, '请等待当前托管操作完成后再更换代打智能体', 409)
+        record.host = { enabled: true, agent: structuredClone(agent) }
+        record.configVersion += 1
+      }
+    } else if (record.host?.enabled) {
+      if (running && job) {
+        cancel(record)
+        Object.assign(job, { message: 'simulated · 已关闭 AI 托管，当前托管任务取消' })
+      }
+      record.host.enabled = false
+    }
     return success(view(record))
   }
 
@@ -387,6 +461,7 @@ export function createGameMockService(options: { random?: Random } = {}) {
         user.matches.forEach(cancel)
         adventures.get(name)!.dispose()
         adventures.set(name, createAdventureMockService())
+        lobby.resetUser(name)
         users.set(name, newUser())
         calls = calls.filter((call) => call.userName !== name)
         // 管理员显式重置全局配置，不删除其他用户的对局。
@@ -394,6 +469,12 @@ export function createGameMockService(options: { random?: Random } = {}) {
       }
       users.get(name)!.scenario = scene as Scenario
       return success({ scenario: scene, reset, scope: name, simulated: true })
+    }
+    if (path.startsWith('/game/')) {
+      const response = path.startsWith('/game/matches/')
+        ? lobby.handleMatch(name, method, request.path, request.body)
+        : lobby.accepts(method, request.path) ? lobby.handle(name, user.scenario, method, request.path, request.body) : undefined
+      if (response) return response
     }
     if (path.startsWith('/dashboard/')) {
       if (path === '/dashboard/home') return success({ fileStats: [], unreadNoticeCount: user.readNotice ? 0 : 1, simulated: true })
@@ -438,6 +519,6 @@ export function createGameMockService(options: { random?: Random } = {}) {
   return {
     accepts,
     handle(request: MockRequest): MockResponse { try { return dispatch(request) } catch (error) { return failure(error) } },
-    dispose() { if (disposed) return; disposed = true; users.forEach((user) => user.matches.forEach(cancel)); adventures.forEach((service) => service.dispose()); adventures.clear(); sessions.clear(); users.clear(); models.clear(); calls = [] },
+    dispose() { if (disposed) return; disposed = true; lobby.dispose(); users.forEach((user) => user.matches.forEach(cancel)); adventures.forEach((service) => service.dispose()); adventures.clear(); sessions.clear(); users.clear(); models.clear(); calls = [] },
   }
 }

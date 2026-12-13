@@ -45,10 +45,27 @@
   <delete id="deleteAgent">DELETE FROM game_agent WHERE id=#{id} AND user_id=#{owner}</delete>
   <select id="match" resultMap="match">SELECT * FROM game_match WHERE id=#{id} AND user_id=#{owner}</select>
   <select id="lockMatch" resultMap="match">SELECT * FROM game_match WHERE id=#{id} AND user_id=#{owner} FOR UPDATE</select>
+  <!-- 参与者闸口：按主键取行，归属与请求者席位由 MatchStore.seatOf 判定。 -->
+  <select id="matchById" resultMap="match">SELECT * FROM game_match WHERE id=#{id}</select>
+  <select id="lockMatchById" resultMap="match">SELECT * FROM game_match WHERE id=#{id} FOR UPDATE</select>
   <select id="created" resultMap="match">SELECT * FROM game_match WHERE user_id=#{owner} AND command_id=#{command}</select>
   <select id="matches" resultMap="match">SELECT * FROM game_match WHERE user_id=#{owner} ORDER BY update_time DESC LIMIT 100</select>
+  <!-- 只处理带 arena 的进行中对局；无 arena 的旧存档永不自动超时。
+       1 真人 + AI 补位的联机练习房与单人局同口径（soloCutoff），不参与全员离线作废。 -->
+  <select id="expiredMatches" resultMap="match">SELECT * FROM game_match WHERE status='PLAYING'
+    AND JSON_UNQUOTE(JSON_EXTRACT(payload,'$.arena')) IS NOT NULL
+    AND ((JSON_UNQUOTE(JSON_EXTRACT(payload,'$.arena'))='SOLO'
+          AND #{soloCutoff,jdbcType=TIMESTAMP} IS NOT NULL AND update_time &lt; #{soloCutoff,jdbcType=TIMESTAMP})
+      OR (JSON_UNQUOTE(JSON_EXTRACT(payload,'$.arena'))='MULTI'
+          AND (CASE WHEN COALESCE(JSON_LENGTH(JSON_EXTRACT(payload,'$.humans')),0) &lt; 2
+                THEN #{soloCutoff,jdbcType=TIMESTAMP} IS NOT NULL
+                  AND update_time &lt; #{soloCutoff,jdbcType=TIMESTAMP}
+                ELSE update_time &lt; #{multiCutoff,jdbcType=TIMESTAMP} END)))
+    ORDER BY update_time LIMIT #{limit}</select>
   <insert id="insertMatch">INSERT INTO game_match(id,user_id,command_id,game_type,status,version,payload,create_time,update_time) VALUES(#{id},#{userId},#{commandId},#{gameType},#{status},0,#{payload},#{createTime},#{updateTime})</insert>
   <update id="casMatch">UPDATE game_match SET status=#{status},payload=#{payload},version=version+1,update_time=#{updateTime} WHERE id=#{id} AND user_id=#{userId} AND version=#{version} AND status='PLAYING'</update>
+  <update id="touchFinishedMatch">UPDATE game_match SET payload=#{payload} WHERE id=#{id} AND user_id=#{userId} AND version=#{version} AND status IN ('FINISHED','ABANDONED')</update>
+  <update id="touchMatch">UPDATE game_match SET payload=#{payload} WHERE id=#{id} AND user_id=#{userId} AND version=#{version} AND status='PLAYING'</update>
   <select id="moves" resultMap="payload">SELECT * FROM game_move WHERE match_id=#{matchId} ORDER BY seq</select>
   <select id="command" resultMap="payload">SELECT * FROM game_move WHERE match_id=#{matchId} AND command_id=#{command}</select>
   <insert id="insertMove" useGeneratedKeys="true" keyProperty="id">INSERT INTO game_move(match_id,seq,command_id,payload,create_time) VALUES(#{matchId},#{seq},#{commandId},#{payload},#{createTime})</insert>
