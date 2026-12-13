@@ -35,7 +35,7 @@ spring:
     basename: i18n/messages
   datasource:
     driver-class-name: com.mysql.cj.jdbc.Driver
-    url: ${QILUO_DB_URL:jdbc:mysql://localhost:3306/qiluo?useUnicode=true&characterEncoding=utf8&zeroDateTimeBehavior=convertToNull&useSSL=true&serverTimezone=UTC}
+    url: ${QILUO_DB_URL:jdbc:mysql://localhost:3306/qiluo_ai_games_db?useUnicode=true&characterEncoding=utf8&zeroDateTimeBehavior=convertToNull&useSSL=true&serverTimezone=UTC}
     username: ${QILUO_DB_USER:root}
     password: ${QILUO_DB_PASSWORD}
     hikari:
