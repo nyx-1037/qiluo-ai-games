@@ -1,57 +1,49 @@
 <script setup lang="ts">
-// 窄屏提示：只读视口宽度与一个布尔标记，不携带任何对局数据。
-import { onBeforeUnmount, onMounted, ref } from 'vue'
-import { DESKTOP_HINT_STORAGE_KEY, desktopHintDismissed, dismissDesktopHint, shouldShowDesktopHint } from './desktopHint'
+import { onMounted, ref, watch } from 'vue'
+import { NButton, NModal } from 'naive-ui'
+import { useResponsive } from '@/composables/useResponsive'
+import { useSettingsStore } from '@/stores/settings'
+import { desktopHintDismissed, dismissDesktopHint, shouldShowDesktopHint } from './desktopHint'
 
-const props = withDefaults(defineProps<{ storageKey?: string }>(), { storageKey: DESKTOP_HINT_STORAGE_KEY })
-const visible = ref(false)
+const { isMobile } = useResponsive()
+const settingsStore = useSettingsStore()
+const show = ref(false)
 
 function refresh() {
-  visible.value = shouldShowDesktopHint(window.innerWidth) && !desktopHintDismissed(props.storageKey)
+  show.value = shouldShowDesktopHint(isMobile.value, settingsStore.forceDesktop, desktopHintDismissed())
+}
+function continueMobile() {
+  dismissDesktopHint()
+  show.value = false
+}
+function useDesktopLayout() {
+  settingsStore.changeSetting('forceDesktop', true)
+  dismissDesktopHint()
+  show.value = false
 }
 
-function close() {
-  dismissDesktopHint(props.storageKey)
-  visible.value = false
-}
-
-onMounted(() => {
-  refresh()
-  window.addEventListener('resize', refresh)
-})
-onBeforeUnmount(() => window.removeEventListener('resize', refresh))
+onMounted(refresh)
+watch([isMobile, () => settingsStore.forceDesktop], refresh)
 </script>
 
 <template>
-  <aside v-if="visible" class="ql-desktop-hint" role="note" aria-label="桌面浏览器建议">
-    <p>建议使用桌面浏览器或全屏对局，棋盘与手牌区域会更完整。</p>
-    <button type="button" class="ql-desktop-hint__close" aria-label="关闭提示" @click="close">知道了</button>
-  </aside>
+  <n-modal
+    :show="show"
+    preset="card"
+    class="ql-game-dialog ql-dialog-small"
+    title="建议使用电脑横屏游玩"
+    :mask-closable="false"
+    :close-on-esc="true"
+    @update:show="value => { if (!value) continueMobile() }"
+  >
+    <p>本作以桌面横屏为主要体验：棋盘、决策台与 3D 骰子需要更宽的可视区域，桌面端操作不需要向下滚动。</p>
+    <ul class="ql-muted desktop-hint-list">
+      <li>大富翁的决策台固定在棋盘右侧，购买、竞拍、还债都在同一屏完成。</li>
+      <li>移动端仍可继续游玩，但棋盘与手牌区域会更紧凑。</li>
+    </ul>
+    <div class="ql-actions ql-end">
+      <n-button @click="continueMobile">继续使用移动版</n-button>
+      <n-button type="primary" @click="useDesktopLayout">开启桌面布局</n-button>
+    </div>
+  </n-modal>
 </template>
-
-<style scoped>
-.ql-desktop-hint {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 8px 12px;
-  padding: 10px 12px;
-  border: 1px solid var(--ql-border);
-  border-radius: 8px;
-  background: var(--ql-bg-muted);
-  color: var(--ql-text);
-  font-size: 12px;
-}
-.ql-desktop-hint p { flex: 1 1 200px; min-width: 0; margin: 0; }
-.ql-desktop-hint__close {
-  min-height: 44px;
-  padding: 6px 12px;
-  border: 1px solid var(--ql-border);
-  border-radius: 8px;
-  background: var(--ql-bg);
-  color: var(--ql-text);
-  font: inherit;
-  cursor: pointer;
-}
-.ql-desktop-hint__close:hover { border-color: var(--ql-primary); color: var(--ql-primary); }
-</style>

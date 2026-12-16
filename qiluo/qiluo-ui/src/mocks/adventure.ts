@@ -70,8 +70,13 @@ function createInput(value: unknown): CreateAdventure {
 interface Saved { match: AdventureMatch; content: AdventureContent[]; together: number }
 interface Dedup { signature: string; id: string }
 
+export interface AdventureMockOptions {
+  /** 仅为这些 owner 播种可读的已完成存档 `simulated-adventure`（约 45 分钟前结束的三章航道存档）；默认不播种。 */
+  seedOwners?: string[]
+}
+
 /** 每个实例、每个 owner 独立存档；GET 从不创建任务，dispose 会取消所有模拟计时器。 */
-export function createAdventureMockService() {
+export function createAdventureMockService(options: AdventureMockOptions = {}) {
   const owners = new Map<string, Map<string, Saved>>()
   const commands = new Map<string, Map<string, Dedup>>()
   const timers = new Map<string, ReturnType<typeof setTimeout>>()
@@ -135,6 +140,38 @@ export function createAdventureMockService() {
       }
     }, delay))
   }
+  /**
+   * 种子存档：与历史种子 `simulated-adventure` 对齐（HARBOR、第二章、已完成、无任务、不可继续行动）。
+   * 仅保存前两章内置正文，供回放与阅读接口读取；不创建任务、不产生费用。
+   */
+  function seedSaved(owner: string) {
+    const script = adventureMockScripts.find((item) => item.id === 'HARBOR')!
+    const story = stories.HARBOR
+    const updatedAt = Date.now() - 45 * 60000
+    const createdAt = updatedAt - 600000
+    const stamp = (offset: number) => new Date(createdAt + offset).toISOString()
+    const builtin = (index: number): AdventureContent => ({
+      seq: index, chapter: index + 1, title: story.chapters[index]!,
+      text: `${story.scenes[index]}\n\n（simulated · 本地内置正文，不代表真实 LLM 生成，无真实费用。）`,
+      source: 'BUILTIN', createdAt: stamp(index * 300000),
+    })
+    const content: AdventureContent[] = [builtin(0), builtin(1)]
+    const match: AdventureMatch = {
+      id: 'simulated-adventure', gameType: 'ADVENTURE', ruleVersion: 'adventure-qiluo-v1', status: 'FINISHED', version: 2,
+      createdAt: new Date(createdAt).toISOString(), updatedAt: new Date(updatedAt).toISOString(), title: '雾港来信', scriptId: 'HARBOR',
+      useModel: false, textModelId: null, phase: 'FINISHED', chapter: 2, chapterCount: 3, sceneIndex: 1, goal: script.goal,
+      world: { name: '雾港来信', genre: 'MYSTERY', role: script.role, lore: script.lore, exclusions: '' },
+      hero: { name: '旅人', role: script.role, health: 100, maxHealth: 100, focus: 80, maxFocus: 100 },
+      inventory: [{ id: 'starter', name: story.item, quantity: 1 }],
+      clues: [story.clue],
+      locations: story.places.slice(0, 2).map((name, index) => ({ id: `place-${index + 1}`, name, visited: true })),
+      relationships: [{ id: 'companion', name: story.companion, trust: 30 }],
+      choices: [], latestContent: content[1]!, job: null,
+      message: 'simulated · 已完成的种子存档，仅供阅读回顾；不会创建任务或产生费用。', simulated: true,
+    }
+    records(owner).set(match.id, { match, content, together: 1 })
+  }
+  for (const owner of options.seedOwners ?? []) seedSaved(owner)
   function handle(method: string, path: string, owner: string, body: unknown, scenario: string): MockResponse | undefined {
     // 保留 URL 查询串给正文分页；未命中时交回主模拟服务。
     const url = new URL(path, 'https://adventure.invalid')

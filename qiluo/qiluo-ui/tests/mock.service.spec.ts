@@ -1,7 +1,8 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { gameQuotaBounds, type CreateMatch, type GameAction, type GameAgent, type GameCall, type GameCatalog, type GameMatch, type GameModel, type GameQuota, type GameReplay, type GameType, type MatchSettings } from '../src/types/game'
 import type { MenuItem } from '../src/types/api'
-import type { AdventureMatch } from '../src/types/adventure'
+import type { HistoryPage as HistoryPageData, SessionSummary } from '../src/types/lobby'
+import type { AdventureContentPage, AdventureMatch } from '../src/types/adventure'
 import { seedAgents, seedModels, seedQuota, type Scenario } from '../src/mocks/fixtures'
 import { createGameMockService } from '../src/mocks/service'
 import { modelInput } from '../src/mocks/validation'
@@ -56,7 +57,8 @@ describe('模拟认证、路由与隔离', () => {
   it('详情与对局为隐藏授权菜单，管理菜单和接口仅管理员可见', () => {
     const routes = data<MenuItem[]>(request('GET', '/getRouters'))
     expect(routes.map((item) => item.path)).toEqual(['/game'])
-    expect(routes[0]!.children!.map((item) => [item.path, item.hidden])).toEqual([['plaza', false], ['detail/:gameType', true], ['play/:id', true], ['adventure/create', true], ['adventure/play/:id', true], ['agents', false], ['history', false], ['lobby', false], ['leaderboard', false], ['room/:id', true]])
+    expect(routes[0]!.children!.map((item) => [item.path, item.hidden])).toEqual([['plaza', false], ['detail/:gameType', true], ['play/:id', true], ['adventure/create', true], ['adventure/play/:id', true], ['agents', false], ['history', false], ['lobby', false], ['leaderboard', false], ['room/:id', true], ['friends', false]])
+    expect(routes[0]!.children!.find((item) => item.path === 'friends')).toMatchObject({ name: 'GameFriends', component: 'game/friends/index', meta: { title: '好友', icon: 'peoples' } })
     expect(data<MenuItem[]>(request('GET', '/getRouters', undefined, admin)).map((item) => item.path)).toEqual(['/game', '/system', '/monitor'])
     for (const path of ['/system/gameModel', '/monitor/gameAi/calls', '/monitor/gameAi/quota', '/dashboard/screen']) expect(request('GET', path).status).toBe(403)
   })
@@ -98,8 +100,9 @@ describe('文字冒险统一路由与混合列表', () => {
     const story = adventure('story-create')
     expect(adventure('story-create').id).toBe(story.id)
     const records = data<(GameMatch | AdventureMatch)[]>(request('GET', '/game/matches'))
-    expect(records.map(record => record.id)).toEqual(expect.arrayContaining([board.id, story.id]))
-    expect(records).toHaveLength(2)
+    // mock-player 另有种子冒险存档 simulated-adventure（D5）。
+    expect(records.map(record => record.id)).toEqual(expect.arrayContaining([board.id, story.id, 'simulated-adventure']))
+    expect(records).toHaveLength(3)
     expect(request('POST', '/game/matches', { ...config(), commandId: 'story-create' }).status).toBe(409)
     expect(request('POST', '/game/matches', { ...config(), gameType: 'ADVENTURE', agents: [] }).status).toBe(400)
     expect(service.handle({ method: 'GET', path: `/game/adventures/${story.id}` }).status).toBe(401)
@@ -112,6 +115,27 @@ describe('文字冒险统一路由与混合列表', () => {
     scenario('reset')
     expect(request('GET', `/game/adventures/${mine.id}`).status).toBe(404)
     expect(data<AdventureMatch>(request('GET', `/game/adventures/${other.id}`, undefined, admin)).id).toBe(other.id)
+  })
+  it('种子冒险存档 simulated-adventure 仅 mock-player 可读，已完成不可继续行动，重置后保留', () => {
+    const seeded = data<AdventureMatch>(request('GET', '/game/adventures/simulated-adventure'))
+    expect(seeded).toMatchObject({
+      id: 'simulated-adventure', status: 'FINISHED', scriptId: 'HARBOR', title: '雾港来信', chapter: 2, chapterCount: 3,
+      useModel: false, textModelId: null, phase: 'FINISHED', job: null, choices: [], simulated: true,
+    })
+    expect(seeded.latestContent).toMatchObject({ seq: 1, chapter: 2, source: 'BUILTIN' })
+    const content = data<AdventureContentPage>(request('GET', '/game/adventures/simulated-adventure/content?afterSeq=-1&limit=20'))
+    expect(content.items.map((item) => [item.seq, item.chapter, item.source])).toEqual([[0, 1, 'BUILTIN'], [1, 2, 'BUILTIN']])
+    expect(content.hasMore).toBe(false)
+    expect(data<AdventureMatch>(request('GET', '/game/adventures/simulated-adventure/updates'))).toEqual(seeded)
+    for (const [suffix, body] of [['actions', { commandId: 'seed-act', expectedVersion: seeded.version, choiceId: 'observe', text: null }], ['abandon', { commandId: 'seed-abandon', expectedVersion: seeded.version }]] as const) {
+      expect(request('POST', `/game/adventures/simulated-adventure/${suffix}`, body).status).toBe(409)
+    }
+    expect(request('GET', '/game/adventures/simulated-adventure', undefined, admin).status).toBe(404)
+    const created = adventure('new-story-beside-seed')
+    scenario('reset')
+    expect(request('GET', `/game/adventures/${created.id}`).status).toBe(404)
+    expect(data<AdventureMatch>(request('GET', '/game/adventures/simulated-adventure')).title).toBe('雾港来信')
+    expect(data<AdventureMatch[]>(request('GET', '/game/matches', undefined, admin))).toEqual([])
   })
   it('保留正文游标参数，阅读和刷新不会产生模型费用', () => {
     const story = adventure('read-story')
@@ -142,8 +166,8 @@ describe('能力、默认模型与输入契约', () => {
   it('智能体CRUD、描述缺省归一化及40/500字边界', () => {
     const input = { ...seedAgents()[0], id: undefined, description: undefined }
     const agent = data<GameAgent>(request('POST', '/game/agents', input))
-    expect(agent).toMatchObject({ id: 4, description: '' })
-    expect(data<GameAgent[]>(request('GET', '/game/agents', undefined, admin))).toHaveLength(3)
+    expect(agent).toMatchObject({ id: 11, description: '' })
+    expect(data<GameAgent[]>(request('GET', '/game/agents', undefined, admin))).toHaveLength(10)
     expect(data<GameAgent>(request('PUT', '/game/agents', { ...agent, name: '新'.repeat(40), description: '述'.repeat(500) })).name).toHaveLength(40)
     for (const patch of [{ name: '新'.repeat(41) }, { description: '述'.repeat(501) }, { avatar: '<svg>' }, { difficulty: 0 }, { textModelId: 5 }]) expect(request('PUT', '/game/agents', { ...agent, ...patch }).status).toBe(400)
     data(request('DELETE', `/game/agents/${agent.id}`))
@@ -296,7 +320,8 @@ describe('主动任务、计量与清理', () => {
     expect(calls().find((call) => call.userName === 'mock-player')).toMatchObject({ actualRequest: true, estimated: true, status: 'CANCELLED' })
     scenario('reset'); vi.runAllTimers()
     expect(get(other, admin).version).toBe(1)
-    expect(data<GameMatch[]>(request('GET', '/game/matches'))).toEqual([])
+    // 重置后只剩种子冒险存档；新建对局被清除且不再出现在历史中。
+    expect(data<{ id: string }[]>(request('GET', '/game/matches')).map((item) => item.id)).toEqual(['simulated-adventure'])
   })
 })
 
@@ -307,7 +332,7 @@ describe('局内 AI 托管', () => {
     let match = create('GOMOKU', 'HUMAN')
     expect(request('POST', `/game/matches/${match.id}/ai-turns`, { expectedVersion: 0 }).status).toBe(409)
     const view = data<GameMatch>(host(match, { expectedVersion: 0, enabled: true, agentId: 2 }))
-    expect(view).toMatchObject({ version: 0, autopilot: { enabled: true, id: 2, name: '模拟搭档' }, job: null, moves: [] })
+    expect(view).toMatchObject({ version: 0, autopilot: { enabled: true, id: 2, name: '纸鸢' }, job: null, moves: [] })
     expect(JSON.stringify(view)).not.toContain('textModelId')
     expect(data<GameMatch>(request('POST', `/game/matches/${match.id}/autopilot`, { expectedVersion: 0, enabled: true, agentId: 2 })).autopilot).toEqual(view.autopilot)
     expect(data<GameMatch>(request('POST', `/game/matches/${match.id}/ai-turns`, { expectedVersion: 0 })).job).toMatchObject({ phase: 'QUEUED', seat: 0, version: 0, autopilot: true })
@@ -316,7 +341,7 @@ describe('局内 AI 托管', () => {
     expect(match.version).toBe(1)
     expect(match.moves[0]).toMatchObject({ seat: 0, hosted: true, source: 'HYBRID' })
     // 代打智能体自己的文本模型，而不是对手席位的配置。
-    expect(calls().map((call) => call.requestedModel)).toEqual(['simulated-thinking', 'simulated-decision'])
+    expect(calls().map((call) => call.requestedModel)).toEqual(['simulated-text', 'simulated-decision'])
   })
 
   it('关闭托管取消在途任务且不落子；同回合不能重新开启，手动完成后才能再开', () => {
@@ -430,5 +455,96 @@ describe('额度与完整事件回放', () => {
     match = act(match, { type: 'BID', score: 3 })
     expect(match.state.hands![0]).toHaveLength(20); expect(match.state.bottom).toHaveLength(3)
     expect(new Set(match.state.hands![0]).size).toBe(20)
+  })
+})
+
+describe('单人/人机对局写入历史与统计（D6）', () => {
+  const historyOf = (token = player) => data<HistoryPageData>(request('GET', '/game/history?gameType=GOMOKU&pageSize=100', undefined, token))
+  const statsOf = (token = player) => data<{ solo: { played: number; wins: number; losses: number; draws: number; unfinished: number } }>(request('GET', '/game/history/stats', undefined, token))
+
+  it('新建单人局写 PLAYING 历史，动作后更新手数，放弃后转 ABANDONED 计入 solo 未完成桶，重置清除', () => {
+    const before = statsOf()
+    const match = create('GOMOKU', 'HUMAN')
+    const playing = historyOf().rows.find((row) => row.id === match.id)
+    expect(playing).toMatchObject({
+      gameType: 'GOMOKU', gameName: '五子棋', variant: '', variantLabel: '', arena: 'SOLO', source: null, status: 'PLAYING',
+      outcome: null, endReason: null, mySeat: 0, seatCount: 2, opponents: [], opponentCount: 0, moveCount: 0,
+      rated: null, ratingDelta: null, ratingAfter: null, unratedReason: null, replayable: false, title: null, chapter: null,
+    })
+    expect(playing!.durationMs).toBeGreaterThanOrEqual(0)
+    expect(statsOf().solo).toEqual(before.solo)
+    const moved = act(match, { type: 'PLACE', row: 7, col: 7 })
+    expect(historyOf().rows.find((row) => row.id === match.id)).toMatchObject({ status: 'PLAYING', moveCount: 1, replayable: false, outcome: null })
+    const done = finish(moved)
+    expect(done.status).toBe('ABANDONED')
+    const row = historyOf().rows.find((item) => item.id === match.id)!
+    expect(row).toMatchObject({
+      status: 'ABANDONED', outcome: 'UNFINISHED', endReason: 'ABANDONED', arena: 'SOLO', source: null, mySeat: 0,
+      moveCount: 1, rated: false, unratedReason: 'SINGLE_HUMAN', replayable: true, ratingDelta: null, ratingAfter: null, opponents: [],
+    })
+    expect(statsOf().solo).toMatchObject({ played: before.solo.played, unfinished: before.solo.unfinished + 1 })
+    const record = replay(done)
+    expect(record.frames).toHaveLength(record.events.length)
+    expect(record.events.at(-1)?.eventType).toBe('ABANDON')
+    // 其他账号历史互不影响。
+    expect(data<HistoryPageData>(request('GET', '/game/history?pageSize=100', undefined, admin)).rows.some((item) => item.id === match.id)).toBe(false)
+    // 会话与历史一致：放弃后从会话消失。
+    expect(data<SessionSummary[]>(request('GET', '/game/sessions')).some((item) => item.matchId === match.id)).toBe(false)
+    scenario('reset')
+    expect(historyOf().rows.some((item) => item.id === match.id)).toBe(false)
+    expect(statsOf().solo).toEqual(before.solo)
+  })
+
+  it('单人局正常终局写 FINISHED + WIN/NORMAL 并计入 solo 胜场；失败终局写 LOSS/DRAW 与对应结果', () => {
+    const before = statsOf()
+    scenario('near-win')
+    let match = data<GameMatch>(request('POST', '/game/matches', config('GOMOKU', 'HUMAN')))
+    expect(historyOf().rows.find((row) => row.id === match.id)?.status).toBe('PLAYING')
+    expect(data<SessionSummary[]>(request('GET', '/game/sessions')).some((item) => item.matchId === match.id)).toBe(true)
+    match = act(match, { type: 'PLACE', row: 7, col: 7 })
+    expect(match.status).toBe('FINISHED')
+    const row = historyOf().rows.find((item) => item.id === match.id)!
+    expect(row).toMatchObject({
+      status: 'FINISHED', outcome: 'WIN', endReason: 'NORMAL', arena: 'SOLO', rated: false, unratedReason: 'SINGLE_HUMAN',
+      replayable: true, moveCount: 1, mySeat: 0, seatCount: 2, opponents: [], ratingDelta: null, ratingAfter: null,
+    })
+    expect(statsOf().solo).toMatchObject({ played: before.solo.played + 1, wins: before.solo.wins + 1, unfinished: before.solo.unfinished })
+    expect(data<SessionSummary[]>(request('GET', '/game/sessions')).some((item) => item.matchId === match.id)).toBe(false)
+    // 近败场景：AI 直接完成制胜着，历史记 LOSS/NORMAL。
+    scenario('near-loss')
+    const loss = create('GOMOKU', 'AI')
+    ai(loss); vi.runAllTimers()
+    expect(get(loss).status).toBe('FINISHED')
+    expect(historyOf().rows.find((item) => item.id === loss.id)).toMatchObject({
+      status: 'FINISHED', outcome: 'LOSS', endReason: 'NORMAL', rated: false, unratedReason: 'SINGLE_HUMAN', replayable: true,
+    })
+    // 斗地主三席单人局同样写 SOLO 历史与统计。
+    scenario('near-win')
+    const doudizhu = data<GameMatch>(request('POST', '/game/matches', config('DOUDIZHU', 'HUMAN')))
+    const moved = act(doudizhu, { type: 'PLAY', cards: doudizhu.state.hands![doudizhu.humanSeat]! })
+    expect(moved.status).toBe('FINISHED')
+    const doudizhuRow = data<HistoryPageData>(request('GET', '/game/history?gameType=DOUDIZHU&pageSize=100')).rows.find((item) => item.id === doudizhu.id)
+    expect(doudizhuRow).toMatchObject({ arena: 'SOLO', status: 'FINISHED', outcome: 'WIN', endReason: 'NORMAL', rated: false, unratedReason: 'SINGLE_HUMAN', seatCount: 3, moveCount: 1 })
+  })
+
+  it('单人真人席位显示资料昵称而非登录账号，头像为 null，AI 席位保留智能体头像', () => {
+    const match = create('GOMOKU', 'HUMAN')
+    expect(match.seats[0]).toMatchObject({ seat: 0, human: true, name: '模拟玩家（simulated）', avatar: null, personality: '玩家' })
+    expect(match.seats[1]).toMatchObject({ seat: 1, human: false, name: '苔原', avatar: 'orbit' })
+    expect(JSON.stringify(match.seats)).not.toContain('mock-player')
+    const adminMatch = create('GOMOKU', 'HUMAN', admin)
+    expect(adminMatch.seats[0]).toMatchObject({ human: true, name: '模拟管理员（simulated）', avatar: null })
+    expect(match.seats.every((seat) => seat.avatar !== 'orbit' || !seat.human)).toBe(true)
+  })
+
+  it('GO/CHECKERS 允许单人创建并透传变体，非法变体仍 400', () => {
+    const go = data<GameMatch>(request('POST', '/game/matches', { ...config('GO', 'HUMAN'), variant: '13' }))
+    expect(go).toMatchObject({ gameType: 'GO', ruleVersion: 'go-qiluo-v1', status: 'PLAYING' })
+    expect(go.state.type).toBe('GO')
+    const checkers = data<GameMatch>(request('POST', '/game/matches', { ...config('CHECKERS', 'HUMAN'), variant: 'INTL' }))
+    expect(checkers).toMatchObject({ gameType: 'CHECKERS', ruleVersion: 'checkers-qiluo-v1', status: 'PLAYING' })
+    expect(checkers.state.type).toBe('CHECKERS')
+    expect(request('POST', '/game/matches', { ...config('GOMOKU'), variant: 'bad.variant' }).status).toBe(400)
+    expect(request('POST', '/game/matches', { ...config('GOMOKU'), variant: 19 }).status).toBe(400)
   })
 })

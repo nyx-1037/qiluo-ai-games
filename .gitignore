@@ -15,3 +15,7 @@
 /.qoder-cn/
 /AGENTS.md
 /wiki.md
+
+# 内部协作记录与独立实验工作区（不属于开源框架本体）
+/.expert-team/
+/纯前端版本AI游戏项目/

@@ -215,7 +215,7 @@ describe('第 1 轮修正：取消匹配、失败反馈与重新入队', () => {
     await flushPromises()
     expect(wrapper.text()).toContain('取消失败，请稍后再试')
     expect(wrapper.text()).toContain('重试取消')
-    expect(messages.error).toHaveBeenCalledWith('取消失败，请稍后再试')
+    expect(messages.error).not.toHaveBeenCalled()
     expect(document.body.textContent).not.toContain('允许 AI 补位')
 
     api.cancelMatchmaking.mockResolvedValue(response({ status: 'CANCELLED' }))
@@ -235,7 +235,8 @@ describe('第 1 轮修正：取消匹配、失败反馈与重新入队', () => {
     expect(quick).toBeTruthy()
     await quick!.trigger('click')
     await flushPromises()
-    expect(messages.error).toHaveBeenCalledWith('智能体暂时不可用')
+    expect(wrapper.text()).toContain('智能体暂时不可用')
+    expect(messages.error).not.toHaveBeenCalled()
   })
 
   it('退出匹配房后大厅显示横幅，[重新入队] 复用原队列参数', async () => {
@@ -318,7 +319,7 @@ describe('第 1 轮修正：深链、请求拆分与错误态去向', () => {
     await flushPromises()
     clickModalButton('离开房间')
     await flushPromises()
-    expect(messages.error).toHaveBeenCalledWith(expect.stringContaining('离开房间未完成'))
+    expect(messages.error).not.toHaveBeenCalled()
     expect(wrapper.text()).toContain('你正在房间')
     expect(document.body.textContent).toContain('离开房间未完成，请重试')
   })

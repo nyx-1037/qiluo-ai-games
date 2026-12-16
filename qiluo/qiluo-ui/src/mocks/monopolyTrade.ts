@@ -16,7 +16,10 @@ export function monopolyAction(input: unknown): GameAction {
   const data = object(input)
   ensure(typeof data.type === 'string' && Object.hasOwn(fields, data.type), '未知地产动作')
   const expected = ['type', ...fields[data.type]!]
-  ensure(Object.keys(data).length === expected.length && expected.every((key) => Object.hasOwn(data, key)), '地产动作必须包含且仅包含契约字段')
+  // BUY_PROPERTY 的 propertyId 可省略（取当前待购地产）；显式提供时仍按整数校验，未知键一律拒绝。
+  const optional = data.type === 'BUY_PROPERTY' ? ['propertyId'] : []
+  const required = expected.filter((key) => !optional.includes(key))
+  ensure(Object.keys(data).every((key) => expected.includes(key)) && required.every((key) => Object.hasOwn(data, key)), '地产动作必须包含且仅包含契约字段')
   if ('propertyId' in data) ensure(integer(data.propertyId, 0, 39), '地产编号须为地图内整数')
   if ('amount' in data) ensure(integer(data.amount, 100, Number.MAX_SAFE_INTEGER) && data.amount % 100 === 0, '报价须为一百 cent 的整数倍')
   if ('redeem' in data) ensure(typeof data.redeem === 'boolean', '赎回选择必须为布尔值')

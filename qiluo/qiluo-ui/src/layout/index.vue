@@ -1,7 +1,7 @@
 <script setup lang="ts">
-import { h } from 'vue'
+import { h, type Component } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
-import type { DropdownOption, MenuOption } from 'naive-ui'
+import { NIcon, type DropdownOption, type MenuOption } from 'naive-ui'
 
 import { useAppStore } from '@/stores/app'
 import { useUserStore } from '@/stores/user'
@@ -9,10 +9,12 @@ import { usePermissionStore } from '@/stores/permission'
 import { useSettingsStore } from '@/stores/settings'
 import { useTagsViewStore } from '@/stores/tagsView'
 import { useSiteStore } from '@/stores/site'
+import { useFriendBadgeStore } from '@/stores/friendBadge'
 import type { MenuItem } from '@/types/api'
 import { renderIcon, resolveMenuIcon } from '@/utils/menu-icon'
 import { useFullscreen } from '@/composables/useFullscreen'
 import { useResponsive } from '@/composables/useResponsive'
+import { useFriendBadge } from '@/composables/useFriendBadge'
 import HeaderSearch from '@/layout/HeaderSearch.vue'
 import TagsBar from '@/layout/components/TagsBar.vue'
 import SettingsPanel from '@/layout/components/SettingsPanel.vue'
@@ -38,6 +40,21 @@ const permissionStore = usePermissionStore()
 const settingsStore = useSettingsStore()
 const tagsViewStore = useTagsViewStore()
 const siteStore = useSiteStore()
+
+// ---------- 好友红点：布局层唯一摘要轮询实例（30s、可见时；403/404 静默停止） ----------
+const friendBadgeStore = useFriendBadgeStore()
+useFriendBadge()
+const friendTotal = computed(() => friendBadgeStore.total)
+/** 红点变化播报：首次取得摘要静默，之后仅在总数变化时更新 status 文本。 */
+const friendAnnouncement = ref('')
+let announcedFriendTotal: number | null = null
+watch(() => friendBadgeStore.total, (total) => {
+  if (friendBadgeStore.summary === null) return
+  const previous = announcedFriendTotal
+  announcedFriendTotal = total
+  if (previous === null || previous === total) return
+  friendAnnouncement.value = total > 0 ? `好友有 ${total} 项待处理` : '好友待处理已清空'
+})
 
 // ---------- 界面偏好接线：标签页栏 / Logo 显隐 / 侧边栏反色 / 页脚均由 settings store 驱动 ----------
 // 系统设置抽屉：齿轮按钮经 ref.open() 唤起（组件 defineExpose({ open })）
@@ -99,29 +116,54 @@ function renderLabel(title: string, link?: string) {
   return title
 }
 
+/** 侧栏「好友」菜单标签：文本 + 角标（1–99 数字，>99 显示 99+，aria-hidden）+ sr-only 待处理说明。 */
+function renderFriendLabel(title: string, total: number) {
+  if (total <= 0) return renderLabel(title)
+  return h('span', { class: 'sider-friend-label' }, [
+    h('span', { class: 'sider-friend-label__text' }, title),
+    h('span', { class: 'sider-friend-label__badge', 'aria-hidden': 'true' }, total > 99 ? '99+' : String(total)),
+    h('span', { class: 'sider-friend-label__sr' }, `，${total} 项待处理`),
+  ])
+}
+
+/** 侧栏折叠（64px）时 NMenu 只渲染图标：把红点挂在图标右上角（仅圆点），保证角标仍易见。 */
+function renderFriendIcon(component: Component, total: number) {
+  return () => h('span', { class: 'sider-friend-icon' }, [
+    h(NIcon, null, { default: () => h(component) }),
+    total > 0 ? h('span', { class: 'sider-friend-dot', 'aria-hidden': 'true' }) : null,
+  ])
+}
+
 // 外链分发表：option.key（fullPath）→ meta.link，供 handleMenuSelect 点击分发用；
 // 随 menuOptions 重算而重建（computed 内 clear），避免菜单刷新后残留旧 key
 const externalLinks = new Map<string, string>()
 
-function toMenuOptions(menus: MenuItem[], parentPath = ''): MenuOption[] {
+function toMenuOptions(menus: MenuItem[], parentPath = '', friendBadge = 0, collapsed = false): MenuOption[] {
   const options: MenuOption[] = []
   for (const menu of menus) {
     if (menu.hidden) continue
     const fullPath = resolvePath(parentPath, menu.path)
     const link = menu.meta?.link
+    const isFriends = fullPath.replace(/\/+$/, '') === '/game/friends'
+    const title = menu.meta?.title ?? menu.name
     if (link && /^https?:\/\//.test(link)) {
       externalLinks.set(fullPath, link)
     }
+    const iconComponent = resolveMenuIcon(menu.meta?.icon)
     const option: MenuOption = {
       key: fullPath,
       // label 必须传【渲染函数】而非 VNode 对象：naive-ui 内部 render() 只处理
       // function/string/number，VNode 对象返回 null（外链菜单文字为空的根因 A7-b）；
       // 内链分支 renderLabel 返回字符串，函数路径同样兼容
-      label: () => renderLabel(menu.meta?.title ?? menu.name, link),
-      icon: renderIcon(resolveMenuIcon(menu.meta?.icon)),
+      label: () => (isFriends ? renderFriendLabel(title, friendBadge) : renderLabel(title, link)),
+      icon: isFriends && collapsed && friendBadge > 0 ? renderFriendIcon(iconComponent, friendBadge) : renderIcon(iconComponent),
+    }
+    if (isFriends && friendBadge > 0) {
+      // 可访问名：包含菜单标题与待处理数量（折叠态同样可读）。
+      option.props = { 'aria-label': `${title}，${friendBadge} 项待处理` }
     }
     if (menu.children?.length) {
-      const children = toMenuOptions(menu.children, fullPath)
+      const children = toMenuOptions(menu.children, fullPath, friendBadge, collapsed)
       if (children.length) {
         option.children = children
       } else {
@@ -136,7 +178,7 @@ function toMenuOptions(menus: MenuItem[], parentPath = ''): MenuOption[] {
 
 const menuOptions = computed<MenuOption[]>(() => {
   externalLinks.clear()
-  return toMenuOptions(permissionStore.sidebarMenus)
+  return toMenuOptions(permissionStore.sidebarMenus, '', friendTotal.value, siderCollapsed.value)
 })
 
 const activeKey = computed(() => route.path)
@@ -306,6 +348,9 @@ const contentStyle = computed(() => ({
 
   <!-- 系统设置抽屉：settingsPanelRef.open() 唤起 -->
   <SettingsPanel ref="settingsPanelRef" />
+
+  <!-- 好友红点变化播报（仅总数变化时更新文本；视觉隐藏） -->
+  <p class="sider-friend-sr" role="status" aria-live="polite">{{ friendAnnouncement }}</p>
 </template>
 
 <style lang="scss" scoped>
@@ -474,6 +519,65 @@ html.dark .logo-mark {
 :deep(.sider-menu) {
   padding: 8px;
   background: transparent;
+}
+
+// ---------- 侧栏「好友」红点：展开时数字角标，折叠时图标右上圆点 ----------
+:deep(.sider-friend-label) {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+}
+
+:deep(.sider-friend-label__text) {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+:deep(.sider-friend-label__badge) {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 18px;
+  height: 18px;
+  padding: 0 5px;
+  border-radius: 999px;
+  background: var(--ql-danger);
+  color: #fff;
+  font-size: 11px;
+  font-weight: 600;
+  line-height: 1;
+}
+
+:deep(.sider-friend-label__sr),
+.sider-friend-sr {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  padding: 0;
+  margin: -1px;
+  overflow: hidden;
+  clip: rect(0, 0, 0, 0);
+  white-space: nowrap;
+  border: 0;
+}
+
+:deep(.sider-friend-icon) {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+}
+
+:deep(.sider-friend-dot) {
+  position: absolute;
+  top: -2px;
+  right: -4px;
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: var(--ql-danger);
 }
 
 // ---------- 收缩态图标居中 ----------

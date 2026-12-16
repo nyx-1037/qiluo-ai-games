@@ -6,6 +6,7 @@ import router from './router'
 import { hasPermi, hasRole } from './directives/permission'
 
 import './styles/global.scss'
+import './styles/board-material.scss'
 
 const app = createApp(App)
 

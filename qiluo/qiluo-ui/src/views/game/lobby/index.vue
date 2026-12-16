@@ -1,13 +1,15 @@
 <script setup lang="ts">
-import { computed, onActivated, onMounted, ref, watch } from 'vue'
+import { computed, nextTick, onActivated, onMounted, ref, watch } from 'vue'
 import { RouterLink, useRoute, useRouter } from 'vue-router'
 import { NButton, NForm, NFormItem, NModal, NPagination, NRadioButton, NRadioGroup, NSelect, NSwitch, NTag } from 'naive-ui'
+import { getActivePinia } from 'pinia'
 import GameArtwork from '@/components/game/GameArtwork.vue'
 import GameFeedback from '@/components/game/GameFeedback.vue'
 import PlayerAvatar from '@/components/game/PlayerAvatar.vue'
 import ConnectionBanner from '@/components/game/ConnectionBanner.vue'
 import RoomCodeInput from '@/components/game/RoomCodeInput.vue'
 import { useLobby } from '@/composables/useLobby'
+import { useFriendBadgeStore } from '@/stores/friendBadge'
 import { consumeLeftMatchedRoom, formatSeconds, lobbyPath, matchPlayPath, roomCodeLabel, roomPath, useGameRoute, type MatchQueueParams } from '../support'
 import type { GameType } from '@/types/game'
 import type { Visibility } from '@/types/lobby'
@@ -28,6 +30,23 @@ const currentChannel = computed(() => selectedGame.value === 'ALL' ? null : chan
 const myRoom = computed(() => me.value?.room ?? null)
 const myLiveMatch = computed(() => me.value?.liveMatch ?? null)
 const myQueue = computed(() => me.value?.queue ?? null)
+
+/* ---------- 好友入口红点（布局层轮询 store；隔离单测无 Pinia 时不显示角标） ---------- */
+const friendBadgeStore = getActivePinia() ? useFriendBadgeStore() : null
+const friendTotal = computed(() => friendBadgeStore?.total ?? 0)
+const friendLinkLabel = computed(() => (friendTotal.value > 0 ? `好友，${friendTotal.value} 项待处理` : '好友'))
+
+/* ---------- 窄屏频道横向滚动：选中项滚入视野 ---------- */
+const channelNavRef = ref<HTMLElement | null>(null)
+function revealSelectedChannel(): void {
+  const nav = channelNavRef.value
+  if (!nav || nav.scrollWidth <= nav.clientWidth) return
+  const selected = nav.querySelector<HTMLElement>('.ql-channel.selected')
+  if (selected && typeof selected.scrollIntoView === 'function') {
+    selected.scrollIntoView({ inline: 'nearest', block: 'nearest', behavior: 'smooth' })
+  }
+}
+watch(selectedGame, () => { void nextTick(revealSelectedChannel) })
 
 /* ---------- 地址栏：频道可分享；“加入房间”链接用 ?code= 预填 ---------- */
 function syncChannel() {
@@ -52,10 +71,10 @@ function chooseChannel(type: 'ALL' | GameType) {
 /* ---------- 我的联机上下文 ---------- */
 function backToRoom() { if (myRoom.value) void router.push(roomPath(myRoom.value.id)) }
 async function leaveCurrentRoom() {
+  // 失败 Toast 由 api/game.ts 拦截器统一弹出一次；这里只保留弹窗内联原因。
   const ok = await leaveMyRoom()
   if (!ok) {
     leaveMessageError.value = meActionError.value
-    if (meActionError.value) window.$message?.error(meActionError.value)
     return
   }
   leaveMessageError.value = ''
@@ -100,11 +119,17 @@ function applyCreateDefaults() {
   const maximum = bound ?? Math.max(...channel.players)
   if (!createPlayerOptions.value.includes(createPlayers.value)) createPlayers.value = maximum
 }
-function openCreate(game: GameType | '' = '') {
-  if (!createGame.value || (game && game !== createGame.value)) {
-    createGame.value = game || playableChannels.value[0]?.type || ''
-    createVariant.value = ''
+/** D10 默认频道：当前选了可用具体频道则用它，否则回落首个可玩频道（ALL 时）。 */
+function defaultLobbyGame(): GameType | '' {
+  if (selectedGame.value !== 'ALL' && playableChannels.value.some((channel) => channel.type === selectedGame.value)) {
+    return selectedGame.value
   }
+  return playableChannels.value[0]?.type ?? ''
+}
+function openCreate(game: GameType | '' = '') {
+  // 每次打开都按当前所选频道（或调用方显式指定频道如频道头按钮 / ?create=1）重置默认游戏与变体。
+  createGame.value = game || defaultLobbyGame()
+  createVariant.value = ''
   applyCreateDefaults()
   submitError.value = ''
   createOpen.value = true
@@ -192,10 +217,9 @@ function applyMatchDefaults() {
   if (!matchPlayerOptions.value.includes(matchPlayers.value)) matchPlayers.value = minimum
 }
 function openMatch(game: GameType | '' = '') {
-  if (!matchGame.value || (game && game !== matchGame.value)) {
-    matchGame.value = game || playableChannels.value[0]?.type || ''
-    matchVariant.value = ''
-  }
+  // 每次打开都按当前所选频道（或显式指定频道）重置默认游戏与变体。
+  matchGame.value = game || defaultLobbyGame()
+  matchVariant.value = ''
   applyMatchDefaults()
   queueError.value = ''
   matchOpen.value = true
@@ -216,10 +240,10 @@ async function onCreateFromQueue() {
   const game = queue.value?.gameType
   const status = await cancelMatchmakingWait()
   // 只有确认取消成功（非 FAILED）才打开建房；已配对直接进房并说明原因。
+  // 失败原因已由拦截器 Toast 一次并内联在匹配面板（queueError），这里不再重复弹 Toast。
   if (status === 'MATCHED') { cancelRetryForCreate.value = false; window.$message?.info('取消前已配对成功，正在进入房间'); return }
   if (status === 'FAILED') {
     cancelRetryForCreate.value = true
-    if (queueError.value) window.$message?.error(queueError.value)
     return
   }
   cancelRetryForCreate.value = false
@@ -228,16 +252,15 @@ async function onCreateFromQueue() {
 async function onQuickAi() {
   const target = queue.value
   if (!target) return
+  // 失败由拦截器 Toast 一次并内联显示在匹配面板的 queueError，页面不再重复弹。
   const matchId = await quickAiMatch(target.gameType, target.variant)
   if (matchId) await router.push(matchPlayPath({ gameType: target.gameType, id: matchId }))
-  else if (queueError.value) window.$message?.error(queueError.value)
 }
 async function cancelQueue() {
   const status = await cancelMatchmakingWait()
   if (status === 'MATCHED') { cancelRetryForCreate.value = false; window.$message?.info('取消前已配对成功，正在进入房间'); return }
   if (status === 'FAILED') {
     cancelRetryForCreate.value = false
-    if (queueError.value) window.$message?.error(queueError.value)
     return
   }
   cancelRetryForCreate.value = false
@@ -265,8 +288,8 @@ async function requeue() {
   requeueError.value = ''
   const status = await startMatchmaking({ gameType: hint.gameType, variant: hint.variant || undefined, players: hint.players || undefined })
   if (status === 'FAILED') {
+    // 失败 Toast 已由拦截器统一弹出一次；这里只保留横幅内联原因。
     requeueError.value = queueError.value || '重新入队失败，请重试。'
-    window.$message?.error(requeueError.value)
     return
   }
   requeueHint.value = null
@@ -345,6 +368,10 @@ onActivated(() => {
         <n-button :disabled="!!queue" @click="openCreate()">创建房间</n-button>
         <n-button :disabled="!!queue" @click="openJoin()">加入房间</n-button>
         <n-button type="primary" :disabled="!!queue || !playableChannels.length" @click="openMatch()">快速匹配</n-button>
+        <router-link class="ql-link-button ql-lobby-friends" to="/game/friends" :aria-label="friendLinkLabel">
+          <span>好友</span>
+          <span v-if="friendTotal > 0" class="ql-lobby-friends__badge" aria-hidden="true">{{ friendTotal > 99 ? '99+' : friendTotal }}</span>
+        </router-link>
       </div>
       <p v-if="queue" class="ql-lobby-head-note" role="status">匹配中，请先取消匹配，再创建或加入房间。</p>
     </header>
@@ -364,6 +391,11 @@ onActivated(() => {
         <n-button size="small" @click="reMatch">重新匹配</n-button>
         <n-button size="small" quaternary @click="queueNotice = ''">关闭</n-button>
       </div>
+    </section>
+    <section v-if="!queue && !queueLost && queueError" class="ql-lobby-me ql-panel" role="alert">
+      <span class="ql-status-dot" aria-hidden="true" />
+      <p class="ql-error-text">{{ queueError }}</p>
+      <div class="ql-actions"><n-button size="small" quaternary @click="queueError = ''">关闭</n-button></div>
     </section>
     <section v-if="requeueHint && !queue" class="ql-lobby-me ql-panel" role="status">
       <span class="ql-status-dot" aria-hidden="true" />
@@ -420,19 +452,22 @@ onActivated(() => {
     </section>
 
     <div v-else class="ql-lobby-layout">
-      <nav class="ql-lobby-channels ql-panel" aria-label="频道">
-        <div class="ql-eyebrow">频道</div>
-        <button type="button" class="ql-channel" :class="{ selected: selectedGame === 'ALL' }" :aria-current="selectedGame === 'ALL' ? 'true' : undefined" @click="chooseChannel('ALL')">全部</button>
-        <button
-          v-for="channel in channels" :key="channel.type" type="button" class="ql-channel"
-          :class="{ selected: selectedGame === channel.type, disabled: !channel.available }"
-          :aria-current="selectedGame === channel.type ? 'true' : undefined" :disabled="!channel.available"
-          @click="chooseChannel(channel.type)"
-        >
-          <span>{{ channel.name }}</span>
-          <small v-if="!channel.available">{{ channel.reason }}</small>
-        </button>
-      </nav>
+      <div class="ql-lobby-channels-shell">
+        <nav ref="channelNavRef" class="ql-lobby-channels ql-panel" aria-label="频道">
+          <div class="ql-eyebrow">频道</div>
+          <button type="button" class="ql-channel" :class="{ selected: selectedGame === 'ALL' }" :aria-current="selectedGame === 'ALL' ? 'true' : undefined" @click="chooseChannel('ALL')">全部</button>
+          <button
+            v-for="channel in channels" :key="channel.type" type="button" class="ql-channel"
+            :class="{ selected: selectedGame === channel.type, disabled: !channel.available }"
+            :aria-current="selectedGame === channel.type ? 'true' : undefined" :disabled="!channel.available"
+            @click="chooseChannel(channel.type)"
+          >
+            <span>{{ channel.name }}</span>
+            <small v-if="!channel.available">{{ channel.reason }}</small>
+          </button>
+        </nav>
+        <p class="ql-lobby-channel-hint ql-muted">左右滑动查看更多频道</p>
+      </div>
 
       <section class="ql-lobby-main">
         <div v-if="currentChannel" class="ql-lobby-channel-head ql-panel">
@@ -577,8 +612,12 @@ onActivated(() => {
 .ql-lobby-me { display: flex; flex-wrap: wrap; align-items: center; gap: 12px; padding: 12px 16px; margin-bottom: 16px; }
 .ql-lobby-me p { flex: 1; min-width: 0; font-size: 13px; }
 .ql-lobby-layout { display: grid; grid-template-columns: minmax(0, 1fr); gap: 16px; align-items: start; }
-.ql-lobby-channels { padding: 12px; display: grid; gap: 4px; align-content: start; }
+.ql-lobby-channels-shell { position: relative; min-width: 0; }
+.ql-lobby-channels { width: 100%; padding: 12px; display: grid; gap: 4px; align-content: start; }
 .ql-lobby-channels .ql-eyebrow { padding: 6px 8px; }
+.ql-lobby-channel-hint { display: none; }
+.ql-lobby-friends { gap: 8px; min-height: 44px; }
+.ql-lobby-friends__badge { display: inline-flex; align-items: center; justify-content: center; min-width: 18px; height: 18px; padding: 0 5px; border-radius: 999px; background: var(--ql-danger); color: #fff; font-size: 11px; font-weight: 600; line-height: 1; }
 .ql-channel { display: flex; flex-direction: column; align-items: flex-start; gap: 2px; width: 100%; min-height: 44px; padding: 8px 10px; border: 0; border-left: 2px solid transparent; background: none; color: var(--ql-text); text-align: left; cursor: pointer; font-size: 13px; }
 .ql-channel:hover { background: var(--ql-game-soft); }
 .ql-channel.selected { border-left-color: var(--ql-primary); background: var(--ql-game-soft); color: var(--ql-primary); font-weight: 600; }
@@ -604,5 +643,23 @@ onActivated(() => {
   .ql-lobby-layout { grid-template-columns: 200px minmax(0, 1fr); }
   .ql-lobby-channel-head { grid-template-columns: 220px minmax(0, 1fr); }
   .ql-lobby-art { border-bottom: 0; border-right: 1px solid var(--ql-border); height: 100%; object-fit: cover; }
+}
+/* D10 窄容器（<900）：频道改为单行横向滚动 chip 条，选中项滚入视野并给出滑动提示 */
+@container ql-game (max-width: 899px) {
+  .ql-lobby-channels-shell::after { content: ''; position: absolute; top: 0; right: 0; width: 28px; height: 60px; pointer-events: none; background: linear-gradient(to right, transparent, var(--ql-bg)); border-radius: 0 8px 8px 0; }
+  .ql-lobby-channels { display: flex; flex-wrap: nowrap; align-items: stretch; gap: 6px; padding: 8px; overflow-x: auto; overflow-y: hidden; max-height: 64px; scroll-snap-type: x proximity; scrollbar-width: thin; -webkit-overflow-scrolling: touch; }
+  .ql-lobby-channels .ql-eyebrow { display: none; }
+  .ql-channel { flex: 0 0 auto; width: auto; min-width: 44px; min-height: 44px; flex-direction: row; align-items: center; justify-content: center; gap: 6px; padding: 6px 12px; border: 1px solid var(--ql-border); border-radius: 999px; white-space: nowrap; scroll-snap-align: start; }
+  .ql-channel.selected { border-color: var(--ql-primary); border-left-color: var(--ql-primary); background: var(--ql-game-soft); }
+  .ql-channel small { white-space: nowrap; }
+  .ql-lobby-channel-hint { display: block; text-align: right; font-size: 11px; margin-top: 4px; }
+}
+/* 更窄（<550）：折叠频道头插图，确保 390 宽首屏可见房间/空态与创建、匹配入口 */
+@container ql-game (max-width: 549px) {
+  .ql-lobby-channel-head .ql-lobby-art { display: none; }
+  .ql-lobby-channel-copy { padding: 12px; }
+}
+@media (pointer: coarse) {
+  .ql-lobby-channels .ql-channel { min-height: 44px; min-width: 44px; }
 }
 </style>

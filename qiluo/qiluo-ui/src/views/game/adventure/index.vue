@@ -2,14 +2,22 @@
 import { computed } from 'vue'
 import { RouterLink, useRouter } from 'vue-router'
 import { useUserStore } from '@/stores/user'
+import { useSettingsStore } from '@/stores/settings'
 import { adventureGenres, adventureTextModel, useAdventureWorkshop } from '@/composables/useAdventure'
 import AdventureArtwork from '@/components/game/AdventureArtwork.vue'
+import GeoScape from '@/components/game/GeoScape.vue'
+import BoardThemePicker from '@/components/game/BoardThemePicker.vue'
 import { useGameRoute } from '../support'
 import '@/components/game/Adventure.scss'
 
 /** 开局工坊不创建敌方席位，也不读取或展示模型凭证。 */
 const router = useRouter()
 const user = useUserStore()
+const settingsStore = useSettingsStore()
+const boardTheme = computed({
+  get: () => settingsStore.boardTheme,
+  set: (value) => settingsStore.changeSetting('boardTheme', value),
+})
 const { eligible } = useGameRoute()
 const identity = computed(() => user.token)
 const authorized = computed(() => eligible.value && (user.permissions.includes('*:*:*') || user.permissions.includes('game:match:play')))
@@ -23,9 +31,10 @@ async function begin() {
 </script>
 
 <template>
-  <main class="adventure-page">
-    <nav class="adventure-toolbar" aria-label="冒险导航"><RouterLink to="/game/plaza">返回游戏广场</RouterLink><span class="adventure-muted">文字冒险 / 开局工坊</span></nav>
+  <main class="adventure-page ql-board-skin" :data-board-theme="boardTheme" data-game="ADVENTURE">
+    <nav class="adventure-toolbar" aria-label="冒险导航"><RouterLink to="/game/plaza">返回游戏广场</RouterLink><span class="adventure-muted">文字冒险 / 开局工坊</span><board-theme-picker v-model="boardTheme" size="sm" /></nav>
     <header class="adventure-hero">
+      <geo-scape variant="adventure" />
       <div><span class="adventure-kicker">A WORLD, YOUR WAY</span><h1>故事有主线，旅程由你决定。</h1><p>选择一封雾港来信，或写下只属于你的世界。沿着目标探索、搜集线索，让每一次行动成为故事的一部分。</p><div class="adventure-tags"><span class="adventure-tag">4 个原创剧本</span><span class="adventure-tag">章节式探索</span><span class="adventure-tag">随时回顾已保存正文</span></div></div>
       <AdventureArtwork class="adventure-hero-art" :script-id="draft.scriptId" />
     </header>

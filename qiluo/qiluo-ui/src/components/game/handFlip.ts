@@ -1,31 +1,38 @@
-/** 手牌翻牌动效的纯函数：只产出类名与 CSS 变量，不读取任何 DOM 全局。 */
-export type HandFlipState = 'idle' | 'dealing' | 'revealing' | 'revealed'
-
-export const HAND_FLIP_DURATION_MS = 320
-export const HAND_FLIP_STAGGER_MS = 45
-export const HAND_FLIP_MAX_STAGGER = 8
-
-/** 动画类名；reducedMotion、静止与已翻开的牌返回空串。 */
-export function handFlipClass(state: HandFlipState, reducedMotion = false): string {
-  if (reducedMotion || state === 'idle' || state === 'revealed') return ''
-  return `ql-hand-flip ql-hand-flip--${state}`
+export interface FlipBox {
+  left: number
+  top: number
+  width: number
+  height: number
 }
 
-/** 错峰延迟：按索引累加并封顶，避免长手牌末尾等待过久。 */
-export function handFlipDelayMs(index: number, reducedMotion = false): number {
-  if (reducedMotion || !Number.isFinite(index)) return 0
-  return Math.max(0, Math.min(HAND_FLIP_MAX_STAGGER, Math.floor(index))) * HAND_FLIP_STAGGER_MS
+export interface FlipDelta {
+  x: number
+  y: number
+  scale: number
 }
 
-export function handFlipDurationMs(state: HandFlipState, reducedMotion = false): number {
-  return reducedMotion || state === 'idle' ? 0 : HAND_FLIP_DURATION_MS
+export function measureFlipBox(el: HTMLElement): FlipBox {
+  const rect = el.getBoundingClientRect()
+  return { left: rect.left, top: rect.top, width: rect.width, height: rect.height }
 }
 
-/** 供 :style 绑定的动效变量；无动画时返回空对象。 */
-export function handFlipStyle(index: number, state: HandFlipState, reducedMotion = false): Record<string, string> {
-  if (reducedMotion || state === 'idle') return {}
+/** 元素不可见（零尺寸、display:none、happy-dom）时不执行 FLIP，避免写入无效位移。 */
+export function measurable(box: FlipBox, expected: number): boolean {
+  return expected > 0
+    && Number.isFinite(box.width)
+    && Number.isFinite(box.height)
+    && box.width > 0
+    && box.height > 0
+    && Number.isFinite(box.left)
+    && Number.isFinite(box.top)
+}
+
+/** 中心点差 + 宽度比补偿；缩放限幅防止异常布局数据把卡片放大到不可见。 */
+export function flipDelta(from: FlipBox, to: FlipBox): FlipDelta {
+  const scale = to.width > 0 ? Math.min(2, Math.max(0.5, from.width / to.width)) : 1
   return {
-    '--ql-hand-flip-delay': `${handFlipDelayMs(index)}ms`,
-    '--ql-hand-flip-duration': `${handFlipDurationMs(state)}ms`,
+    x: from.left + from.width / 2 - (to.left + to.width / 2),
+    y: from.top + from.height / 2 - (to.top + to.height / 2),
+    scale,
   }
 }

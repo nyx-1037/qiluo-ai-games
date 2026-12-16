@@ -36,7 +36,26 @@ export function createInput(input: unknown): CreateMatch {
   ensure(game.type !== 'ADVENTURE', '文字冒险请使用专用开局接口')
   ensure(Array.isArray(data.agents) && data.agents.length >= game.minAi && data.agents.length <= game.maxAi, '智能体席位数量不合法')
   ensure(['HUMAN', 'AI', 'RANDOM'].includes(String(data.firstPlayer)), '先手设置不合法')
-  return { commandId: command(data.commandId), gameType: game.type, agents: data.agents.map(agentInput), firstPlayer: data.firstPlayer as CreateMatch['firstPlayer'], ...settingsInput(data) }
+  ensure(variantValue(data.variant), '不支持的游戏变体')
+  return { commandId: command(data.commandId), gameType: game.type, agents: data.agents.map(agentInput), firstPlayer: data.firstPlayer as CreateMatch['firstPlayer'],
+    variant: typeof data.variant === 'string' ? data.variant : '', ...settingsInput(data) }
+}
+
+/** 好友与邀请请求体 FriendTarget：仅允许 userId 一个键且必须是安全整数，未知键/字符串数字/浮点一律 400。 */
+export function friendTargetInput(input: unknown): { userId: number } {
+  ensure(input !== null && typeof input === 'object' && !Array.isArray(input), '请求参数或动作格式不符合契约')
+  const data = input as Record<string, unknown>
+  ensure(Object.keys(data).length === 1 && Object.hasOwn(data, 'userId'), '请求参数或动作格式不符合契约')
+  ensure(typeof data.userId === 'number' && Number.isSafeInteger(data.userId), '请求参数或动作格式不符合契约')
+  return { userId: Number(data.userId) }
+}
+
+/** 路径编号按 Java Long 语义解析：仅十进制整数（可负）且落在安全整数范围内；≤0 交给业务按不存在处理。 */
+export function pathId(value: string): number {
+  ensure(/^-?\d{1,19}$/.test(value), '请求参数或动作格式不符合契约')
+  const parsed = Number(value)
+  ensure(Number.isSafeInteger(parsed), '请求参数或动作格式不符合契约')
+  return parsed
 }
 
 /** 建房：严格键集 + 枚举/人数/变体形状校验；是否开放联机由大厅按目录元数据裁决。 */

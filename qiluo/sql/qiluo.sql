@@ -1,11 +1,16 @@
 -- ----------------------------
--- 七洛管理系统轻量版 数据库初始化脚本（一体化：全新库单脚本执行即完成全部安装）
--- 表结构说明：在通用 RBAC 权限模型基础上轻量化裁剪
--- 拆除：部门/岗位/定时任务/代码生成
--- 内置：RBAC 与动态菜单、通知公告（含已读跟踪）、
---       文件上传与对象存储、分层限流、数据清理、数据大屏菜单
--- 新增：对象存储配置表 sys_oss_config、文件信息表 sys_file
--- 适用：MySQL 5.7 / 8.0
+-- 七洛管理系统 + AI 游戏子系统 数据库初始化脚本（一体化：全新库单脚本执行即完成全部安装）
+-- 内容：共 33 张表 —— 15 张 sys_* 基础表（RBAC/动态菜单/日志/字典/参数/公告/对象存储/文件/限流日志）
+--       + 18 张 game_* 游戏表（含文字冒险正文、联机房间/匹配/参与者、天梯统计/流水、好友关系/申请/房间邀请）。
+-- 数据：admin 账号（admin/admin123）、角色（admin/common/game_player）、全部菜单及游戏空间子菜单与按钮、
+--       角色-菜单授权、字典、种子公告、对象存储配置、sys_config（含 12 个游戏相关键与 sys.site.* 站点名）。
+-- 等价性：最终结构与数据等价于「旧 qiluo.sql → upgrade_ai_game.sql → upgrade_adventure.sql → upgrade_lobby.sql → upgrade_friends.sql」；
+--       game_ai_job 已直接建成升级后的最终形态（含 kind/request_key、seat 可空、uk_job_request）；
+--       game_player 角色创建但不自动分配给任何用户；已有库升级请按上述顺序执行四个 upgrade 脚本。
+-- 注意：本脚本含 DROP TABLE，仅用于全新空库安装，严禁在已有数据的库上重跑（会清空全部数据）。
+-- 拆除：部门/岗位/定时任务/代码生成；内置：RBAC 与动态菜单、通知公告（含已读跟踪）、
+--       文件上传与对象存储、分层限流、数据清理、数据大屏菜单、AI 游戏子系统与好友系统
+-- 适用：MySQL 5.7 / 8.0，InnoDB，utf8mb4
 -- ----------------------------
 
 -- ----------------------------
@@ -570,3 +575,384 @@ create table sys_rate_limit_log (
   key idx_rate_limit_log_type (type),
   key idx_rate_limit_log_lt (log_time)
 ) engine=innodb auto_increment=100 comment = '限流日志表';
+
+-- ----------------------------
+-- 16、AI 游戏子系统表（18 张；直接建成 upgrade_ai_game → upgrade_adventure → upgrade_lobby → upgrade_friends 之后的最终结构）
+-- 说明：game_ai_job 已含 kind/request_key，seat 可空，并含 uk_job_request；game_player 角色、游戏菜单与配置见第 17 节。
+-- ----------------------------
+drop table if exists game_model_config;
+create table game_model_config (
+  id             bigint(20)      not null auto_increment    comment '模型配置主键',
+  payload        longtext        not null                   comment '不含凭证的配置JSON',
+  credential     text                                       comment '专用环境变量名或AES-GCM密文',
+  version        bigint(20)      not null default 0         comment '配置版本',
+  create_time    datetime        not null                   comment '创建时间',
+  update_time    datetime        not null                   comment '更新时间',
+  primary key (id)
+) engine=innodb default charset=utf8mb4 comment = '游戏模型配置';
+
+drop table if exists game_agent;
+create table game_agent (
+  id             bigint(20)      not null auto_increment    comment '智能体主键',
+  user_id        bigint(20)      not null                   comment '所属用户',
+  payload        longtext        not null                   comment '智能体偏好JSON',
+  create_time    datetime        not null                   comment '创建时间',
+  update_time    datetime        not null                   comment '更新时间',
+  primary key (id),
+  key idx_agent_user (user_id)
+) engine=innodb default charset=utf8mb4 comment = '个人游戏智能体';
+
+drop table if exists game_match;
+create table game_match (
+  id             varchar(36)     not null                   comment '对局UUID',
+  user_id        bigint(20)      not null                   comment '对局拥有者',
+  command_id     varchar(64)     not null                   comment '开局幂等命令',
+  game_type      varchar(20)     not null                   comment '游戏类型',
+  status         varchar(20)     not null                   comment '对局状态',
+  version        bigint(20)      not null default 0         comment 'CAS局面版本',
+  payload        longtext        not null                   comment '完整局面和席位配置快照',
+  create_time    datetime        not null                   comment '创建时间',
+  update_time    datetime        not null                   comment '更新时间',
+  primary key (id),
+  unique key uk_match_command (user_id, command_id),
+  key idx_match_user (user_id, status, update_time),
+  key idx_match_cleanup (status, update_time)
+) engine=innodb default charset=utf8mb4 comment = '游戏对局';
+
+drop table if exists game_move;
+create table game_move (
+  id             bigint(20)      not null auto_increment    comment '动作主键',
+  match_id       varchar(36)     not null                   comment '所属对局',
+  seq            bigint(20)      not null                   comment '局内序号',
+  command_id     varchar(64)     not null                   comment '动作幂等命令',
+  payload        longtext        not null                   comment '动作和回放快照JSON',
+  create_time    datetime        not null                   comment '动作时间',
+  primary key (id),
+  unique key uk_move_seq (match_id, seq),
+  unique key uk_move_command (match_id, command_id)
+) engine=innodb default charset=utf8mb4 comment = '游戏动作事件';
+
+drop table if exists game_ai_job;
+create table game_ai_job (
+  id             varchar(36)     not null                   comment '任务UUID',
+  match_id       varchar(36)     not null                   comment '所属对局',
+  user_id        bigint(20)      not null                   comment '所属用户',
+  version        bigint(20)      not null                   comment '请求时局面版本',
+  seat           int(11)         default null               comment '棋类AI席位；叙事任务为空',
+  kind           varchar(16)     not null default 'DECISION' comment '任务用途',
+  request_key    varchar(96)     not null                   comment '用途内稳定请求键',
+  phase          varchar(20)     not null                   comment '任务阶段',
+  payload        longtext        not null                   comment '任务参数和公开反馈',
+  lease_until    datetime        not null                   comment '任务租约到期',
+  create_time    datetime        not null                   comment '创建时间',
+  update_time    datetime        not null                   comment '更新时间',
+  primary key (id),
+  unique key uk_job_turn (match_id, version, seat),
+  unique key uk_job_request (match_id, kind, request_key),
+  key idx_job_user (user_id, phase),
+  key idx_job_lease (phase, lease_until)
+) engine=innodb default charset=utf8mb4 comment = '游戏AI任务';
+
+drop table if exists game_ai_call;
+create table game_ai_call (
+  id             bigint(20)      not null auto_increment    comment '调用主键',
+  user_id        bigint(20)      not null                   comment '调用用户',
+  match_id       varchar(36)     default null               comment '关联对局，测试为空',
+  payload        longtext        not null                   comment '脱敏计量和调用结果',
+  create_time    datetime        not null                   comment '调用时间',
+  primary key (id),
+  key idx_call_user (user_id, create_time),
+  key idx_call_cleanup (create_time)
+) engine=innodb default charset=utf8mb4 comment = '游戏模型调用记录';
+
+drop table if exists game_ai_usage_daily;
+create table game_ai_usage_daily (
+  user_id        bigint(20)      not null                   comment '额度用户',
+  usage_date     date            not null                   comment '计量日期',
+  calls          bigint(20)      not null default 0         comment '已用及预留调用次数',
+  tokens         bigint(20)      not null default 0         comment '已用及预留Token',
+  primary key (user_id, usage_date)
+) engine=innodb default charset=utf8mb4 comment = '游戏每日额度账本';
+
+drop table if exists game_adventure_content;
+create table game_adventure_content (
+  id             bigint(20)      not null auto_increment    comment '正文主键',
+  match_id       varchar(36)     not null                   comment '冒险对局UUID',
+  seq            bigint(20)      not null                   comment '提交后的对局序号',
+  payload        longtext        not null                   comment '已审核正文与生成来源JSON',
+  create_time    datetime        not null                   comment '创建时间',
+  primary key (id),
+  unique key uk_adventure_content_seq (match_id, seq),
+  key idx_adventure_content_time (create_time)
+) engine=innodb default charset=utf8mb4 comment = '冒险正文分块';
+
+drop table if exists game_room;
+create table game_room (
+  id             varchar(36)     not null                   comment '房间UUID',
+  code           char(6)         not null                   comment '6位房间号，前导0保留，作邀请凭证',
+  game_type      varchar(20)     not null                   comment '游戏类型',
+  variant        varchar(16)     not null default ''        comment '游戏变体',
+  players        int(11)         not null                   comment '开局桌面人数，含AI补位',
+  visibility     varchar(8)      not null                   comment 'PUBLIC公开 / PRIVATE私有',
+  status         varchar(16)     not null                   comment 'WAITING等待 / COUNTDOWN自动开局倒计时 / PLAYING对局中',
+  host_user_id   bigint(20)      not null                   comment '房主用户',
+  ai_fill        tinyint(4)      not null default 0         comment '空位是否由AI补位',
+  auto_start_at  datetime        default null               comment '匹配房自动开局时刻，非倒计时为空',
+  match_id       varchar(36)     default null               comment '开局后的对局UUID',
+  create_time    datetime        not null                   comment '创建时间',
+  update_time    datetime        not null                   comment '更新时间',
+  primary key (id),
+  unique key uk_room_code (code),
+  key idx_room_list (visibility, status, game_type, create_time),
+  key idx_room_match (match_id)
+) engine=innodb default charset=utf8mb4 comment = '联机房间';
+
+drop table if exists game_room_member;
+create table game_room_member (
+  id             bigint(20)      not null auto_increment    comment '成员主键',
+  room_id        varchar(36)     not null                   comment '所属房间',
+  user_id        bigint(20)      not null                   comment '成员用户',
+  seat_no        int(11)         not null                   comment '房间内座位号，从1开始',
+  ready          tinyint(4)      not null default 0         comment '是否已准备进入下一局，房主恒为1',
+  hidden         tinyint(4)      not null default 0         comment '最近一次心跳是否页面隐藏',
+  joined_at      datetime        not null                   comment '加入时间',
+  last_seen      datetime        not null                   comment '最近心跳时间，判定在场',
+  primary key (id),
+  unique key uk_room_member_user (user_id),
+  unique key uk_room_member_seat (room_id, seat_no)
+) engine=innodb default charset=utf8mb4 comment = '联机房间成员';
+
+drop table if exists game_match_queue;
+create table game_match_queue (
+  user_id        bigint(20)      not null                   comment '排队用户，一人一队',
+  game_type      varchar(20)     not null                   comment '游戏类型',
+  variant        varchar(16)     not null default ''        comment '游戏变体',
+  players        int(11)         not null                   comment '目标桌面人数',
+  rating         int(11)         not null                   comment '入队时的天梯积分快照',
+  hidden         tinyint(4)      not null default 0         comment '最近一次心跳是否页面隐藏',
+  enqueued_at    datetime        not null                   comment '入队时间，作为配对锚点',
+  last_seen      datetime        not null                   comment '最近心跳时间，超时出队',
+  primary key (user_id),
+  key idx_queue_pool (game_type, variant, players, enqueued_at)
+) engine=innodb default charset=utf8mb4 comment = '联机匹配队列';
+
+drop table if exists game_match_player;
+create table game_match_player (
+  id             bigint(20)      not null auto_increment    comment '参与者主键',
+  match_id       varchar(36)     not null                   comment '所属对局',
+  user_id        bigint(20)      not null                   comment '真人参与者',
+  seat           int(11)         not null                   comment '对局席位号',
+  outcome        varchar(16)     default null               comment 'WIN/LOSS/DRAW/UNFINISHED，进行中为空',
+  end_reason     varchar(24)     default null               comment '结束原因码',
+  rated          tinyint(4)      not null default 0         comment '本局是否计入天梯',
+  rating_delta   int(11)         default null               comment '本局积分变化，未结算为空',
+  left_early     tinyint(4)      not null default 0         comment '是否中途离场',
+  create_time    datetime        not null                   comment '加入对局时间',
+  primary key (id),
+  unique key uk_match_player_user (match_id, user_id),
+  unique key uk_match_player_seat (match_id, seat),
+  key idx_match_player_user (user_id)
+) engine=innodb default charset=utf8mb4 comment = '对局真人参与者';
+
+drop table if exists game_player_stats;
+create table game_player_stats (
+  game_type      varchar(20)     not null                   comment '游戏类型',
+  user_id        bigint(20)      not null                   comment '用户',
+  rating         int(11)         not null default 1200      comment '天梯积分',
+  peak_rating    int(11)         not null default 1200      comment '历史最高积分',
+  rated_played   int(11)         not null default 0         comment '计分场次',
+  rated_wins     int(11)         not null default 0         comment '计分胜场',
+  rated_losses   int(11)         not null default 0         comment '计分负场',
+  rated_draws    int(11)         not null default 0         comment '计分平局',
+  streak         int(11)         not null default 0         comment '当前连胜，负数表示连败',
+  best_streak    int(11)         not null default 0         comment '历史最佳连胜',
+  ai_played      int(11)         not null default 0         comment '人机正常结束场次',
+  ai_wins        int(11)         not null default 0         comment '人机胜场',
+  ai_losses      int(11)         not null default 0         comment '人机负场',
+  ai_draws       int(11)         not null default 0         comment '人机平局',
+  ai_unfinished  int(11)         not null default 0         comment '人机未完成场次，主动放弃与超时未完成合计',
+  update_time    datetime        not null                   comment '更新时间',
+  primary key (game_type, user_id),
+  key idx_stats_rating (game_type, rating),
+  key idx_stats_ai_wins (game_type, ai_wins),
+  key idx_stats_user (user_id)
+) engine=innodb default charset=utf8mb4 comment = '游戏玩家统计';
+
+drop table if exists game_rating_log;
+create table game_rating_log (
+  id             bigint(20)      not null auto_increment    comment '流水主键',
+  match_id       varchar(36)     not null                   comment '所属对局',
+  user_id        bigint(20)      not null                   comment '流水用户',
+  game_type      varchar(20)     not null                   comment '游戏类型',
+  scored         tinyint(4)      not null default 0         comment '本行是否计分',
+  unscored_reason varchar(32)    default null               comment '不计分原因码',
+  side           varchar(16)     not null default ''        comment '阵营键，斗地主为LANDLORD/FARMER，其余每人自成阵营',
+  outcome        varchar(16)     default null               comment 'WIN/LOSS/DRAW/UNFINISHED',
+  end_reason     varchar(24)     default null               comment '结束原因码',
+  rating_before  int(11)         not null                   comment '结算前积分',
+  delta          int(11)         not null default 0         comment '积分变化',
+  rating_after   int(11)         not null                   comment '结算后积分',
+  left_early     tinyint(4)      not null default 0         comment '是否中途离场',
+  rule           varchar(32)     not null                   comment '积分规则版本，如elo-pair-k32-v1',
+  pair_detail    text            default null               comment '成对计算明细JSON，仅供内部复算',
+  create_time    datetime        not null                   comment '结算时间',
+  primary key (id),
+  unique key uk_rating_log_match_user (match_id, user_id),
+  key idx_rating_log_user (user_id, game_type, create_time)
+) engine=innodb default charset=utf8mb4 comment = '天梯积分流水';
+
+drop table if exists game_rating_pair_daily;
+create table game_rating_pair_daily (
+  game_type      varchar(20)     not null                   comment '游戏类型',
+  rating_day     date            not null                   comment 'UTC自然日',
+  user_low       bigint(20)      not null                   comment '较小的user_id',
+  user_high      bigint(20)      not null                   comment '较大的user_id',
+  cnt            int(11)         not null default 0         comment '当日同对局计数，含因上限被跳过的对局',
+  primary key (game_type, rating_day, user_low, user_high)
+) engine=innodb default charset=utf8mb4 comment = '同一对手每日计分局计数';
+
+drop table if exists game_friend;
+create table game_friend (
+  user_id        bigint(20)      not null                   comment '好友关系拥有者用户ID',
+  friend_id      bigint(20)      not null                   comment '好友用户ID',
+  create_time    datetime        not null                   comment '成为好友时间（UTC）',
+  primary key (user_id, friend_id),
+  key idx_friend_time (user_id, create_time),
+  key idx_friend_reverse (friend_id)
+) engine=innodb default charset=utf8mb4 comment = '好友关系（双向各存一行，事务内成对写入/删除）';
+
+drop table if exists game_friend_request;
+create table game_friend_request (
+  from_user_id   bigint(20)      not null                   comment '申请人用户ID',
+  to_user_id     bigint(20)      not null                   comment '被申请人用户ID',
+  create_time    datetime        not null                   comment '申请时间（UTC）',
+  update_time    datetime        not null                   comment '最近更新时间（UTC）',
+  primary key (from_user_id, to_user_id),
+  key idx_req_to (to_user_id, create_time),
+  key idx_req_from (from_user_id, create_time)
+) engine=innodb default charset=utf8mb4 comment = '待处理好友申请（同意/拒绝/撤回即删除）';
+
+drop table if exists game_room_invite;
+create table game_room_invite (
+  id             bigint(20)      not null auto_increment    comment '邀请主键',
+  room_id        varchar(36)     not null                   comment '目标房间UUID',
+  from_user_id   bigint(20)      not null                   comment '邀请人用户ID',
+  to_user_id     bigint(20)      not null                   comment '被邀请人用户ID',
+  create_time    datetime        not null                   comment '邀请时间（UTC）',
+  update_time    datetime        not null                   comment '最近更新时间（UTC）',
+  primary key (id),
+  unique key uk_room_invite_target (room_id, to_user_id),
+  key idx_invite_to (to_user_id, create_time),
+  key idx_invite_from (from_user_id, create_time),
+  key idx_invite_pair (from_user_id, to_user_id)
+) engine=innodb default charset=utf8mb4 comment = '待处理房间邀请（同意/拒绝/撤回/失效即删除或查询过滤）';
+
+-- ----------------------------
+-- 17、AI 游戏子系统初始化数据：角色 / 菜单 / 角色菜单授权 / 配置 / 站点名
+-- 说明：等价于 upgrade_ai_game.sql + upgrade_adventure.sql + upgrade_lobby.sql + upgrade_friends.sql 的数据部分；
+--       父级菜单一律用内联派生表反查（不写死 menu_id）；game_player 不自动分配给任何用户。
+-- ----------------------------
+insert into sys_role(role_name, role_key, role_sort, menu_check_strictly, status, del_flag, create_by, create_time, remark)
+select '游戏玩家', 'game_player', 3, 1, '0', '0', 'admin', sysdate(), '仅游戏权限，不含模型管理'
+where not exists (select 1 from sys_role where role_key = 'game_player');
+
+-- “游戏空间”父菜单（M）
+insert into sys_menu(menu_name, parent_id, order_num, path, component, route_name, is_frame, is_cache, menu_type, visible, status, perms, icon, create_by, create_time)
+select '游戏空间', 0, 0, 'game', null, 'Game', 1, 1, 'M', '0', '0', '', 'game', 'admin', sysdate()
+where not exists (select 1 from sys_menu where parent_id = 0 and path = 'game');
+
+-- 游戏子菜单（C，共 11 个：广场/智能体/历史/详情/对局/冒险工坊/文字冒险/联机大厅/排行榜/房间/好友）
+insert into sys_menu(menu_name, parent_id, order_num, path, component, route_name, is_frame, is_cache, menu_type, visible, status, perms, icon, create_by, create_time)
+select n.title, p.parent_id, n.sort, n.path, n.component, n.route, 1, 1, 'C', n.hidden, '0', n.perm, n.icon, 'admin', sysdate()
+from (
+  select '游戏广场' title, 1 sort, 'plaza' path, 'game/plaza/index' component, 'GamePlaza' route, '0' hidden, 'game:plaza:list' perm, 'dashboard' icon
+  union all select '我的智能体', 2, 'agents', 'game/agents/index', 'GameAgents', '0', 'game:agent:list', 'peoples'
+  union all select '对局记录', 3, 'history', 'game/history/index', 'GameHistory', '0', 'game:match:query', 'log'
+  union all select '游戏详情', 4, 'detail/:gameType', 'game/detail/index', 'GameDetail', '1', 'game:match:play', 'game'
+  union all select '游戏对局', 5, 'play/:id', 'game/play/index', 'GamePlay', '1', 'game:match:play', 'game'
+  union all select '冒险工坊', 6, 'adventure/create', 'game/adventure/index', 'AdventureCreate', '1', 'game:match:play', 'game'
+  union all select '文字冒险', 7, 'adventure/play/:id', 'game/adventure/play', 'AdventurePlay', '1', 'game:match:play', 'game'
+  union all select '联机大厅', 8, 'lobby', 'game/lobby/index', 'GameLobby', '0', 'game:plaza:list', 'peoples'
+  union all select '排行榜', 9, 'leaderboard', 'game/leaderboard/index', 'GameLeaderboard', '0', 'game:plaza:list', 'log'
+  union all select '房间', 10, 'room/:id', 'game/room/index', 'GameRoom', '1', 'game:match:play', 'online'
+  union all select '好友', 11, 'friends', 'game/friends/index', 'GameFriends', '0', 'game:plaza:list', 'peoples'
+) n
+cross join (select min(menu_id) parent_id from sys_menu where parent_id = 0 and path = 'game') p
+where p.parent_id is not null
+  and not exists (select 1 from sys_menu m where m.parent_id = p.parent_id and m.path = n.path);
+
+-- 智能体按钮（F，挂在“游戏空间”下）
+insert into sys_menu(menu_name, parent_id, order_num, path, menu_type, visible, status, perms, is_frame, is_cache, create_by, create_time)
+select n.title, p.parent_id, 10, '#', 'F', '0', '0', n.perm, 1, 1, 'admin', sysdate()
+from (
+  select '新增智能体' title, 'game:agent:add' perm
+  union all select '修改智能体', 'game:agent:edit'
+  union all select '删除智能体', 'game:agent:remove'
+) n
+cross join (select min(menu_id) parent_id from sys_menu where parent_id = 0 and path = 'game') p
+where p.parent_id is not null
+  and not exists (select 1 from sys_menu m where m.perms = n.perm);
+
+-- 系统管理 → 游戏模型菜单与按钮
+insert into sys_menu(menu_name, parent_id, order_num, path, component, route_name, is_frame, is_cache, menu_type, visible, status, perms, icon, create_by, create_time)
+select '游戏模型', p.parent_id, 20, 'gameModel', 'system/gameModel/index', 'GameModel', 1, 1, 'C', '0', '0', 'system:gameModel:list', 'system', 'admin', sysdate()
+from (select min(menu_id) parent_id from sys_menu where parent_id = 0 and path = 'system') p
+where p.parent_id is not null
+  and not exists (select 1 from sys_menu where perms = 'system:gameModel:list');
+
+insert into sys_menu(menu_name, parent_id, order_num, path, menu_type, visible, status, perms, is_frame, is_cache, create_by, create_time)
+select n.title, p.parent_id, 1, '#', 'F', '0', '0', n.perm, 1, 1, 'admin', sysdate()
+from (
+  select '新增模型' title, 'system:gameModel:add' perm
+  union all select '修改模型', 'system:gameModel:edit'
+  union all select '删除模型', 'system:gameModel:remove'
+  union all select '测试模型', 'system:gameModel:test'
+) n
+cross join (select min(menu_id) parent_id from sys_menu where perms = 'system:gameModel:list') p
+where p.parent_id is not null
+  and not exists (select 1 from sys_menu m where m.perms = n.perm);
+
+-- 系统监控 → AI调用监控菜单与按钮
+insert into sys_menu(menu_name, parent_id, order_num, path, component, route_name, is_frame, is_cache, menu_type, visible, status, perms, icon, create_by, create_time)
+select 'AI调用监控', p.parent_id, 20, 'gameAi', 'monitor/gameAi/index', 'GameAiMonitor', 1, 1, 'C', '0', '0', 'monitor:gameAi:list', 'monitor', 'admin', sysdate()
+from (select min(menu_id) parent_id from sys_menu where parent_id = 0 and path = 'monitor') p
+where p.parent_id is not null
+  and not exists (select 1 from sys_menu where perms = 'monitor:gameAi:list');
+
+insert into sys_menu(menu_name, parent_id, order_num, path, menu_type, visible, status, perms, is_frame, is_cache, create_by, create_time)
+select '修改额度', p.parent_id, 1, '#', 'F', '0', '0', 'monitor:gameAi:edit', 1, 1, 'admin', sysdate()
+from (select min(menu_id) parent_id from sys_menu where perms = 'monitor:gameAi:list') p
+where p.parent_id is not null
+  and not exists (select 1 from sys_menu where perms = 'monitor:gameAi:edit');
+
+-- 角色-菜单授权：仅 game_player 获得“游戏空间”整棵子树（父菜单 + 11 个 C 子菜单 + 3 个智能体按钮 = 15 行）；
+-- 超级管理员(role_id=1)代码内默认拥有全部菜单，普通角色(role_id=2)仅保留原有授权；不向 sys_user_role 写入任何行。
+insert into sys_role_menu(role_id, menu_id)
+select r.role_id, m.menu_id
+from sys_role r, (select min(menu_id) parent_id from sys_menu where parent_id = 0 and path = 'game') p, sys_menu m
+where r.role_key = 'game_player'
+  and (m.menu_id = p.parent_id or m.parent_id = p.parent_id)
+  and not exists (select 1 from sys_role_menu rm where rm.role_id = r.role_id and rm.menu_id = m.menu_id);
+
+-- 12 个游戏相关配置键（3 个来自 upgrade_ai_game，9 个来自 upgrade_lobby；键存在即跳过，不写死 config_id）
+insert into sys_config(config_name, config_key, config_value, config_type, create_by, create_time, remark)
+select n.title, n.k, n.v, 'Y', 'admin', sysdate(), n.title from (
+  select '游戏AI额度' title, 'sys.game.quota' k, '{"dailyCalls":1000,"dailyTokens":1000000,"rpm":30,"concurrency":1}' v
+  union all select '游戏对局保留天数', 'sys.cleanup.gameMatch', '90'
+  union all select 'AI调用保留天数', 'sys.cleanup.gameAiCall', '30'
+  union all select '天梯上榜门槛（计分局数）', 'sys.game.rating.minRatedGames', '5'
+  union all select '同一对手每日计分局上限（0=不限）', 'sys.game.rating.sameOpponentDailyCap', '5'
+  union all select '匹配队列离线秒数', 'sys.game.queue.offlineSeconds', '90'
+  union all select '房间离线秒数', 'sys.game.room.offlineSeconds', '90'
+  union all select '多人对局掉线秒数', 'sys.game.match.offlineSeconds', '120'
+  union all select '多人回合时限秒数（0=关闭）', 'sys.game.match.turnSeconds', '180'
+  union all select '多人局全员离线作废分钟', 'sys.game.match.allOfflineMinutes', '10'
+  union all select '多人局无走子过期小时', 'sys.game.match.idleHours', '24'
+  union all select '单人局无走子过期天数（0=永不）', 'sys.game.match.soloIdleDays', '14'
+) n
+where not exists (select 1 from sys_config c where c.config_key = n.k);
+
+-- 站点名更新为“七洛AI游戏”（对应 upgrade_ai_game.sql 末尾的 UPDATE）
+update sys_config set config_value = '七洛AI游戏', update_time = sysdate()
+ where config_key in ('sys.site.name', 'sys.site.title')
+   and config_value in ('七洛管理系统', '七洛管理系统框架');

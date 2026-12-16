@@ -1,14 +1,16 @@
 <script setup lang="ts">
-import { computed, onBeforeUnmount, ref, watch } from 'vue'
+import { computed, nextTick, onBeforeUnmount, ref, watch } from 'vue'
 import { RouterLink, onBeforeRouteLeave, useRouter } from 'vue-router'
 import { NButton, NInput, NModal, NSwitch, NTag } from 'naive-ui'
 import { gameData, listCatalog } from '@/api/game'
 import ConnectionBanner from '@/components/game/ConnectionBanner.vue'
 import GameFeedback from '@/components/game/GameFeedback.vue'
 import GameRulesCard from '@/components/game/GameRulesCard.vue'
+import RoomInviteDialog from '@/components/game/RoomInviteDialog.vue'
 import RoomSeatCard from '@/components/game/RoomSeatCard.vue'
 import { useRoom } from '@/composables/useRoom'
 import { formatSeconds, lobbyPath, noteLeftMatchedRoom, roomCodeLabel, roomPath, useGameRoute } from '../support'
+import type { ComponentPublicInstance } from 'vue'
 import type { GameCatalog } from '@/types/game'
 import type { RoomMember } from '@/types/lobby'
 import '@/styles/game.scss'
@@ -52,6 +54,33 @@ async function copyInvite() {
   }
   if (copyTimer !== undefined) clearTimeout(copyTimer)
   copyTimer = setTimeout(() => { copyState.value = 'idle'; copyTimer = undefined }, copyState.value === 'done' ? 2000 : 8000)
+}
+
+/* ---------- 邀请好友入房（房间头入口 + 弹窗） ---------- */
+const inviteOpen = ref(false)
+const inviteButtonRef = ref<ComponentPublicInstance | null>(null)
+/** 仅房内成员且房间等待开局、未满员时可邀请好友；否则按钮禁用并给出可见原因。 */
+const canInviteFriend = computed(() => {
+  const current = room.value
+  return !!current && current.amMember && current.status === 'WAITING' && current.seatsFilled < current.players
+})
+const inviteBlockedReason = computed(() => {
+  const current = room.value
+  if (!current || !current.amMember) return ''
+  if (current.status !== 'WAITING') return '倒计时/对局中不能邀请好友'
+  if (current.seatsFilled >= current.players) return '房间已满，无法邀请'
+  return ''
+})
+/** 弹窗关闭：立即同步房间（轮询照常）并把焦点还给「邀请好友」触发按钮。 */
+function onInviteDialogShow(value: boolean): void {
+  if (inviteOpen.value === value) return
+  inviteOpen.value = value
+  if (value) return
+  refreshNow()
+  void nextTick(() => {
+    const element = (inviteButtonRef.value as unknown as { $el?: HTMLElement } | null)?.$el
+    if (element && !element.hasAttribute('disabled')) element.focus()
+  })
 }
 
 /* ---------- 成员与状态行 ---------- */
@@ -170,6 +199,12 @@ onBeforeUnmount(() => { if (copyTimer !== undefined) clearTimeout(copyTimer) })
         <span class="ql-muted">房间号</span>
         <strong class="mono">{{ roomCodeLabel(room.code) }}</strong>
         <n-button size="small" @click="copyInvite">复制邀请</n-button>
+        <n-button
+          v-if="room.amMember" ref="inviteButtonRef" size="small" :disabled="!canInviteFriend"
+          :aria-describedby="inviteBlockedReason ? 'room-invite-blocked' : undefined"
+          @click="inviteOpen = true"
+        >邀请好友</n-button>
+        <span v-if="inviteBlockedReason" id="room-invite-blocked" class="ql-muted ql-room-invite-reason">{{ inviteBlockedReason }}</span>
         <span v-if="copyState === 'done'" role="status" class="ql-muted">已复制</span>
         <span v-else-if="copyState === 'failed'" role="alert" class="ql-error-text">复制失败，请手动选择房间号</span>
       </div>
@@ -233,10 +268,7 @@ onBeforeUnmount(() => { if (copyTimer !== undefined) clearTimeout(copyTimer) })
               <n-switch :value="room.aiFill" :disabled="!room.amHost || !!actionBusy" :loading="actionBusy === 'aiFill'" @update:value="setAiFill" />
             </div>
           </section>
-          <game-rules-card
-            v-if="catalog" :title="catalog.name" :rules="catalog.rules" :rule-version="catalog.ruleVersion"
-            :players="catalog.players" :duration="catalog.duration"
-          />
+          <game-rules-card v-if="catalog" :catalog="catalog" />
         </aside>
       </div>
 
@@ -265,6 +297,8 @@ onBeforeUnmount(() => { if (copyTimer !== undefined) clearTimeout(copyTimer) })
       </div>
     </n-modal>
 
+    <room-invite-dialog v-if="inviteOpen && room" :show="inviteOpen" :room="room" @update:show="onInviteDialogShow" />
+
     <footer class="ql-footnote">
       <span>{{ defaultSeatName }} · 轮询失败不会把你判为离线，恢复后自动同步。</span>
       <n-button text @click="refreshNow()">刷新房间</n-button>
@@ -280,6 +314,7 @@ onBeforeUnmount(() => { if (copyTimer !== undefined) clearTimeout(copyTimer) })
 .ql-room-title h1 { font-size: 18px; }
 .ql-room-code { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
 .ql-room-code strong { font-size: 20px; letter-spacing: 2px; }
+.ql-room-invite-reason { font-size: 11px; }
 .ql-room-invite { margin-bottom: 12px; }
 .ql-room-notices { display: grid; gap: 4px; padding: 10px 14px; border-left: 3px solid var(--ql-primary); background: var(--ql-game-soft); border-radius: 4px; }
 .ql-room-notices p { font-size: 12px; }

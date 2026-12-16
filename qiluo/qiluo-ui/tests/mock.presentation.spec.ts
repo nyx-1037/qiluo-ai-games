@@ -122,18 +122,18 @@ describe('三款游戏的操作意图与状态反馈', () => {
     expect(button(wrapper, '叫 3 分').attributes('disabled')).toBeDefined()
   })
 
-  it('飞行棋掷骰只提交意图，确认返回后才播放骰子动画', async () => {
+  it('飞行棋掷骰只提交意图，点击立即翻滚并在服务端确认后定格到确认点数', async () => {
     vi.useFakeTimers()
     const state = { ...base('AEROPLANE'), phase: 'ROLL', pieces: [[-1, -1, -1, -1], [-1, -1, -1, -1]], dice: 0 }
     const wrapper = board(state)
     await button(wrapper, '掷骰子').trigger('click')
     expect(wrapper.emitted('action')).toEqual([[{ type: 'ROLL' }]])
-    expect(wrapper.get('.ql-dice').classes()).not.toContain('rolling')
+    expect(wrapper.get('.mn-dice3d').classes()).toContain('is-rolling')
     await wrapper.setProps({ state: { ...state, phase: 'MOVE', dice: 6, consecutiveSixes: 1, movablePieces: [0, 1, 2, 3] } })
-    expect(wrapper.get('.ql-dice').classes()).toContain('rolling')
-    expect(wrapper.get('.ql-dice').attributes('aria-label')).toContain('6 点')
-    await vi.advanceTimersByTimeAsync(450)
-    expect(wrapper.get('.ql-dice').classes()).not.toContain('rolling')
+    expect(wrapper.get('.mn-dice3d').classes()).toContain('is-rolling')
+    await vi.advanceTimersByTimeAsync(1150)
+    expect(wrapper.get('.mn-dice3d').classes()).not.toContain('is-rolling')
+    expect(wrapper.get('.mn-dice3d').attributes('aria-label')).toContain('6 点')
   })
 
   it('飞行棋列表预选、路线提示与确认分离，减少动画时取消已排程移动', async () => {
@@ -152,7 +152,7 @@ describe('三款游戏的操作意图与状态反馈', () => {
     const cancel = vi.spyOn(globalThis, 'clearTimeout')
     await wrapper.setProps({ state: { ...state, phase: 'ROLL', pieces: [[0, -1, -1, -1], [-1, -1, -1, -1]], movablePieces: [] } })
     expect(wrapper.text()).toContain('起飞成功')
-    expect(wrapper.get('.ql-dice').classes()).not.toContain('rolling')
+    expect(wrapper.get('.mn-dice3d').classes()).not.toContain('is-rolling')
     const stepCall = schedule.mock.calls.findIndex((call) => call[1] === 115)
     expect(stepCall).toBeGreaterThanOrEqual(0)
     await wrapper.setProps({ reducedMotion: true })
@@ -197,9 +197,10 @@ describe('管理员模型声明消费', () => {
     const models = seedModels()
     const value = textCapabilities(models, [agent])
     expect(value.efforts).toEqual(['minimal', 'low', 'high'])
+    expect(value.defaults).toEqual(['low'])
     expect(effortOptions(value.efforts).map((option) => option.value)).toEqual(['', 'minimal', 'low', 'high'])
-    expect(textCapabilities(models, [{ ...agent, textModelId: 3 }])).toEqual({ efforts: [], thinking: true })
-    expect(textCapabilities(models, [{ ...agent, textModelId: 999 }])).toEqual({ efforts: [], thinking: false })
+    expect(textCapabilities(models, [{ ...agent, textModelId: 3 }])).toEqual({ efforts: [], thinking: true, defaults: [] })
+    expect(textCapabilities(models, [{ ...agent, textModelId: 999 }])).toEqual({ efforts: [], thinking: false, defaults: [] })
   })
 
   it('保存清理不适用协议字段，保留有效模型能力', () => {
@@ -269,12 +270,10 @@ describe('完整回放事件与样式契约', () => {
   it('样式可编译，主题和实际组件共同提供变量，包含移动安全区和减少动画样式', async () => {
     const css = sass.compileString(gameStyles, { style: 'compressed' }).css
     const wrapper = board({ ...base('DOUDIZHU'), hands: [[0, 4, 8], []] })
-    const hand = wrapper.get<HTMLElement>('.ql-hand').element
-    expect(hand.style.getPropertyValue('--ql-hand-count')).toBe('3')
-    await wrapper.setProps({ state: { ...base('DOUDIZHU'), hands: [[], []] } })
-    expect(hand.style.getPropertyValue('--ql-hand-count')).toBe('1')
-    // 手牌数量是运行时布局参数；颜色变量仍必须来自主题或游戏样式。
-    const definitions = new Set([...`${themeStyles}\n${css}\n${hand.style.cssText}`.matchAll(/(--ql-[\w-]+)\s*:/g)].map((entry) => entry[1]))
+    expect(wrapper.findAll('.ql-hand-card')).toHaveLength(3)
+    // 颜色变量必须来自主题或游戏样式。
+    const definitions = new Set([...`${themeStyles}
+${css}`.matchAll(/(--ql-[\w-]+)\s*:/g)].map((entry) => entry[1]))
     const references = new Set([...css.matchAll(/var\((--ql-[\w-]+)\s*\)/g)].map((entry) => entry[1]))
     expect([...references].filter((token) => !definitions.has(token))).toEqual([])
     expect(css).toContain('100dvh')

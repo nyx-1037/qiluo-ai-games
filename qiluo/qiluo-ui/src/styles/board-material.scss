@@ -1,0 +1,225 @@
+// 棋盘材质只在棋盘内部使用；页面骨架仍保持零阴影、1px 边框。
+// 几何美学：盘面与边框使用纯色渐变、菱形钉、圆弧包角与扁平铭牌，不再模拟木纹与黄铜。
+.ql-board-material {
+  --bm-wood-light: color-mix(in srgb, var(--ql-warning) 16%, var(--ql-bg));
+  --bm-wood-mid: color-mix(in srgb, var(--ql-warning) 24%, var(--ql-bg));
+  --bm-wood-dark: color-mix(in srgb, var(--ql-warning) 30%, var(--ql-text) 6%);
+  --bm-wood-edge: color-mix(in srgb, var(--ql-warning) 26%, var(--ql-text) 14%);
+  --bm-brass: color-mix(in srgb, var(--ql-warning) 72%, #8a6a2f);
+  --bm-brass-dark: color-mix(in srgb, var(--ql-warning) 38%, #5f4720);
+  background:
+    radial-gradient(circle at 12% 0%, color-mix(in srgb, var(--bt-geo, var(--bt-accent)) 16%, transparent), transparent 44%),
+    linear-gradient(135deg, var(--bm-wood-light), var(--bm-wood-mid) 46%, var(--bm-wood-dark));
+  box-shadow:
+    inset 0 1px 0 rgb(255 255 255 / .22),
+    inset 0 -2px 0 var(--bm-wood-edge),
+    0 3px 0 var(--bm-wood-edge),
+    0 10px 20px rgb(15 23 42 / .16);
+}
+
+// 旧版与新版铭牌统一为扁平胶囊：半透明纸面 + 几何描边，不再使用黄铜渐变。
+.ql-board-plaque,
+.ql-bt-plaque {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 18px;
+  padding: 2px 12px;
+  border: 1px solid color-mix(in srgb, var(--bt-geo, var(--bt-metal)) 55%, transparent);
+  border-radius: 999px;
+  color: color-mix(in srgb, var(--bt-metal-dark) 82%, var(--ql-text));
+  background: color-mix(in srgb, var(--bt-white) 88%, var(--bt-accent));
+  box-shadow: 0 1px 2px var(--bt-shadow);
+  font: 9px/1 'JetBrains Mono', monospace;
+  letter-spacing: .12em;
+  white-space: nowrap;
+}
+
+// 旧版圆钉与新版菱形钉统一为 45° 旋转的几何菱形。
+.ql-brass-stud,
+.ql-bt-stud {
+  width: 8px;
+  height: 8px;
+  border-radius: 2px;
+  transform: rotate(45deg);
+  background: color-mix(in srgb, var(--bt-geo, var(--bt-metal)) 78%, var(--bt-face));
+  box-shadow: 0 1px 2px var(--bt-shadow);
+  opacity: .85;
+}
+
+// 棋盘材质主题：三套统一材质语言。所有颜色从 --ql-* 语义 token 派生，随日夜与配色预设变化。
+// --bt-face 盘面 / --bt-line 格线 / --bt-edge 收边 / --bt-side 厚度侧壁 / --bt-depth 暗部
+// --bt-shadow 投影 / --bt-inset 内阴影 / --bt-metal 金属高光 / --bt-metal-dark 金属暗部
+// --bt-geo 各游戏几何强调色（默认跟随 --bt-accent，按 data-game 覆盖）
+// --bt-accent 强调色 / --bt-black 深色子 / --bt-white 浅色子
+@property --bt-face { syntax: '<color>'; inherits: true; initial-value: #c89b5a; }
+@property --bt-line { syntax: '<color>'; inherits: true; initial-value: #8a6a35; }
+@property --bt-edge { syntax: '<color>'; inherits: true; initial-value: #7a5a28; }
+@property --bt-side { syntax: '<color>'; inherits: true; initial-value: #b9b9b9; }
+@property --bt-metal { syntax: '<color>'; inherits: true; initial-value: #b08a3e; }
+@property --bt-metal-dark { syntax: '<color>'; inherits: true; initial-value: #5f4720; }
+@property --bt-accent { syntax: '<color>'; inherits: true; initial-value: #8a6a35; }
+@property --bt-shadow { syntax: '<color>'; inherits: true; initial-value: rgb(15 23 42 / .16); }
+@property --bt-inset { syntax: '<color>'; inherits: true; initial-value: rgb(15 23 42 / .1); }
+
+.ql-board-skin {
+  // 木纹经典（默认）：暖木色盘面 + 几何镶边
+  --bt-face: color-mix(in srgb, var(--ql-warning) 20%, var(--ql-bg));
+  --bt-line: color-mix(in srgb, var(--ql-warning) 45%, var(--ql-text) 14%);
+  --bt-edge: color-mix(in srgb, var(--ql-warning) 30%, var(--ql-text) 16%);
+  --bt-side: color-mix(in srgb, var(--ql-text-secondary) 30%, var(--ql-bg));
+  --bt-depth: var(--ql-text);
+  --bt-shadow: color-mix(in srgb, var(--ql-text) 16%, transparent);
+  --bt-inset: color-mix(in srgb, var(--ql-text) 10%, transparent);
+  --bt-metal: color-mix(in srgb, var(--ql-warning) 72%, #8a6a2f);
+  --bt-metal-dark: color-mix(in srgb, var(--ql-warning) 38%, #5f4720);
+  --bt-accent: color-mix(in srgb, var(--ql-warning) 62%, var(--ql-text));
+  --bt-geo: var(--bt-accent);
+  // 盘面色调：默认等于主题盘面，按 data-game 叠入对应场景的语义色。
+  --bt-face-tinted: var(--bt-face);
+  --bt-black: var(--ql-text);
+  --bt-white: var(--ql-bg);
+  transition: --bt-face .25s ease, --bt-line .25s ease, --bt-edge .25s ease, --bt-side .25s ease,
+    --bt-metal .25s ease, --bt-metal-dark .25s ease, --bt-accent .25s ease, --bt-shadow .25s ease, --bt-inset .25s ease;
+}
+
+.ql-board-skin[data-board-theme='stone'] {
+  --bt-face: color-mix(in srgb, var(--ql-text-secondary) 16%, var(--ql-bg));
+  --bt-line: color-mix(in srgb, var(--ql-text-secondary) 40%, var(--ql-bg));
+  --bt-edge: color-mix(in srgb, var(--ql-text-secondary) 26%, var(--ql-bg));
+  --bt-side: color-mix(in srgb, var(--ql-text-secondary) 22%, var(--ql-bg));
+  --bt-metal: color-mix(in srgb, var(--ql-text-secondary) 42%, var(--ql-bg));
+  --bt-metal-dark: color-mix(in srgb, var(--ql-text-secondary) 55%, var(--ql-text));
+  --bt-accent: color-mix(in srgb, var(--ql-primary) 55%, var(--ql-text));
+}
+
+.ql-board-skin[data-board-theme='night'] {
+  --bt-face: color-mix(in srgb, var(--ql-primary) 20%, var(--ql-bg));
+  --bt-line: color-mix(in srgb, var(--ql-primary) 42%, var(--ql-text-secondary));
+  --bt-edge: color-mix(in srgb, var(--ql-primary) 28%, var(--ql-bg));
+  --bt-side: color-mix(in srgb, var(--ql-primary) 14%, var(--ql-bg));
+  --bt-metal: color-mix(in srgb, var(--ql-primary) 55%, var(--ql-text));
+  --bt-metal-dark: color-mix(in srgb, var(--ql-primary) 32%, var(--ql-text));
+  --bt-accent: color-mix(in srgb, var(--ql-primary) 62%, var(--ql-text));
+}
+
+// 各游戏场景风格：--bt-geo 驱动边框/菱形钉/铭牌描边，--bt-face-tinted 给盘面与外壳叠入少量场景语义色。
+// 五子棋：暖木琥珀；象棋：宣纸朱砂；围棋：素纸墨色；跳棋：青蓝弹珠；飞行棋：晴空航线；
+// 斗地主：暖红牌桌；大富翁：海湾青绿；狼人杀：夜蓝月色；文字冒险：晨雾金蓝。
+.ql-board-skin[data-game='GOMOKU'] {
+  --bt-geo: color-mix(in srgb, var(--ql-warning) 60%, var(--bt-accent));
+  --bt-face-tinted: color-mix(in srgb, var(--bt-face) 92%, var(--ql-warning) 8%);
+}
+.ql-board-skin[data-game='XIANGQI'] {
+  --bt-geo: color-mix(in srgb, var(--ql-danger) 42%, var(--bt-accent));
+  --bt-face-tinted: color-mix(in srgb, var(--bt-face) 92%, var(--ql-danger) 8%);
+}
+.ql-board-skin[data-game='GO'] {
+  --bt-geo: color-mix(in srgb, var(--ql-text) 34%, var(--bt-accent));
+  --bt-face-tinted: color-mix(in srgb, var(--bt-face) 89%, var(--ql-text-secondary) 11%);
+}
+.ql-board-skin[data-game='CHECKERS'] {
+  --bt-geo: color-mix(in srgb, var(--ql-primary) 66%, var(--bt-accent));
+  --bt-face-tinted: color-mix(in srgb, var(--bt-face) 90%, var(--ql-primary) 10%);
+}
+.ql-board-skin[data-game='AEROPLANE'] {
+  --bt-geo: color-mix(in srgb, var(--ql-primary) 56%, var(--bt-accent));
+  --bt-face-tinted: color-mix(in srgb, var(--bt-face) 88%, var(--ql-primary) 12%);
+}
+.ql-board-skin[data-game='DOUDIZHU'] {
+  --bt-geo: color-mix(in srgb, var(--ql-danger) 44%, var(--bt-accent));
+  --bt-face-tinted: color-mix(in srgb, var(--bt-face) 91%, var(--ql-danger) 9%);
+}
+.ql-board-skin[data-game='MONOPOLY'] {
+  --bt-geo: color-mix(in srgb, var(--ql-success) 56%, var(--bt-accent));
+  --bt-face-tinted: color-mix(in srgb, var(--bt-face) 88%, var(--ql-success) 12%);
+}
+.ql-board-skin[data-game='WEREWOLF'] {
+  --bt-geo: color-mix(in srgb, var(--ql-primary) 60%, var(--bt-accent));
+  --bt-face-tinted: color-mix(in srgb, var(--bt-face) 86%, var(--ql-primary) 14%);
+}
+.ql-board-skin[data-game='ADVENTURE'] {
+  --bt-geo: color-mix(in srgb, var(--ql-warning) 52%, var(--bt-accent));
+  --bt-face-tinted: color-mix(in srgb, var(--bt-face) 90%, var(--ql-primary) 10%);
+}
+
+html.dark .ql-board-skin {
+  --bt-black: var(--ql-bg-body);
+  --bt-white: var(--ql-text);
+}
+
+.ql-reduced-motion .ql-board-skin, html.ql-reduced-motion .ql-board-skin { transition: none; }
+
+// 主题作用域内把旧木材质变量重定向到 --bt-*：既有 .ql-board-material 渐变与厚度
+// 自动获得三套主题与各游戏色调，无需逐组件改写。组件仍可按需直接消费 --bt-* 做更贴合的材质。
+.ql-board-skin .ql-board-material {
+  --bm-wood-light: color-mix(in srgb, var(--bt-face-tinted) 90%, #fff);
+  --bm-wood-mid: var(--bt-face-tinted);
+  --bm-wood-dark: color-mix(in srgb, var(--bt-face-tinted) 76%, var(--bt-depth));
+  --bm-wood-edge: var(--bt-edge);
+  --bm-brass: var(--bt-metal);
+  --bm-brass-dark: var(--bt-metal-dark);
+  box-shadow: 0 5px 0 var(--bt-side), 0 14px 22px var(--bt-shadow);
+}
+
+// 3D 装饰工具类：厚度、压边、球体、包角、徽章。颜色全部走 --bt-*，由 .ql-board-skin 提供。
+.ql-bt-frame { box-shadow: 0 6px 0 var(--bt-side), 0 14px 22px var(--bt-shadow); }
+.ql-bt-inset { box-shadow: inset 0 0 0 1px var(--bt-line), inset 0 2px 10px var(--bt-inset); }
+
+.ql-bt-piece {
+  --bt-piece-size: 18px;
+  --bt-piece-color: var(--bt-black);
+  display: inline-block;
+  flex: 0 0 auto;
+  width: var(--bt-piece-size);
+  height: var(--bt-piece-size);
+  border-radius: 50%;
+  background: var(--bt-piece-color);
+  box-shadow:
+    inset 0 calc(var(--bt-piece-size) * -.16) 0 color-mix(in srgb, var(--bt-piece-color) 72%, var(--bt-depth)),
+    inset 0 calc(var(--bt-piece-size) * .11) 0 color-mix(in srgb, var(--bt-piece-color) 76%, var(--bt-white)),
+    0 0 0 1px color-mix(in srgb, var(--bt-depth) 28%, transparent),
+    0 2px 3px var(--bt-shadow);
+}
+
+// 包角：圆角 L 形几何描边，贴合 14px 外框并留出均匀内边距。
+.ql-bt-corner {
+  position: absolute;
+  width: 22px;
+  height: 22px;
+  border: 2px solid color-mix(in srgb, var(--bt-geo, var(--bt-metal)) 62%, transparent);
+  pointer-events: none;
+}
+.ql-bt-corner--tl { top: 4px; left: 4px; border-right: 0; border-bottom: 0; border-top-left-radius: 12px; }
+.ql-bt-corner--tr { top: 4px; right: 4px; border-left: 0; border-bottom: 0; border-top-right-radius: 12px; }
+.ql-bt-corner--bl { bottom: 4px; left: 4px; border-right: 0; border-top: 0; border-bottom-left-radius: 12px; }
+.ql-bt-corner--br { bottom: 4px; right: 4px; border-left: 0; border-top: 0; border-bottom-right-radius: 12px; }
+
+.ql-bt-badge {
+  display: inline-grid;
+  place-items: center;
+  width: var(--bt-badge-size, 44px);
+  height: var(--bt-badge-size, 44px);
+  border: 1px solid color-mix(in srgb, var(--bt-metal-dark) 70%, transparent);
+  border-radius: 50%;
+  background: radial-gradient(circle at 32% 28%, color-mix(in srgb, var(--bt-metal) 45%, var(--bt-face)), var(--bt-face) 62%, var(--bt-edge));
+  box-shadow: inset 0 1px 0 rgb(255 255 255 / .3), 0 2px 4px var(--bt-shadow);
+}
+
+// 几何背景层：铺满容器、位于内容之下；透明度由 App.vue 同步的 --bt-backdrop-opacity 控制。
+.ql-board-scape { position: absolute; inset: 0; z-index: 0; overflow: hidden; border-radius: inherit; pointer-events: none; opacity: var(--bt-backdrop-opacity, .55); }
+
+// 棋盘外框几何底纹：细点阵 + 45° 斜线，保留统一材质并强调几何秩序。
+.ql-bt-lattice { position: relative; isolation: isolate; }
+.ql-bt-lattice::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  border-radius: inherit;
+  pointer-events: none;
+  background-image:
+    radial-gradient(circle at 50% 50%, color-mix(in srgb, var(--bt-geo, var(--bt-line)) 26%, transparent) 1.2px, transparent 1.7px),
+    repeating-linear-gradient(135deg, transparent 0 30px, color-mix(in srgb, var(--bt-line) 12%, transparent) 30px 31px);
+  background-size: 18px 18px, auto;
+}

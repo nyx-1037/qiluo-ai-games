@@ -1,32 +1,22 @@
-/** 窄屏提示桌面体验；localStorage 只存一个布尔标记，不存任何对局数据。 */
-export const DESKTOP_HINT_STORAGE_KEY = 'ql-desktop-hint-dismissed'
-export const DESKTOP_HINT_MAX_WIDTH = 768
+/** 移动端首次进入对局时提示桌面横屏体验；一次会话只提示一次。 */
+export const DESKTOP_HINT_KEY = 'ql-desktop-hint-dismissed'
 
-/** 纯函数：视口宽度小于阈值时提示；宽度无效（0、负数、NaN）时不提示。 */
-export function shouldShowDesktopHint(width: number): boolean {
-  return Number.isFinite(width) && width > 0 && width < DESKTOP_HINT_MAX_WIDTH
+export function shouldShowDesktopHint(isMobile: boolean, forceDesktop: boolean, dismissed: boolean) {
+  return isMobile && !forceDesktop && !dismissed
 }
 
-function storage(): Storage | undefined {
+export function desktopHintDismissed(): boolean {
   try {
-    return typeof localStorage === 'undefined' ? undefined : localStorage
-  } catch {
-    return undefined
-  }
-}
-
-export function desktopHintDismissed(storageKey: string = DESKTOP_HINT_STORAGE_KEY): boolean {
-  try {
-    return storage()?.getItem(storageKey) === '1'
+    return typeof sessionStorage !== 'undefined' && sessionStorage.getItem(DESKTOP_HINT_KEY) === '1'
   } catch {
     return false
   }
 }
 
-export function dismissDesktopHint(storageKey: string = DESKTOP_HINT_STORAGE_KEY): void {
+export function dismissDesktopHint() {
   try {
-    storage()?.setItem(storageKey, '1')
+    sessionStorage.setItem(DESKTOP_HINT_KEY, '1')
   } catch {
-    // 隐私模式下 localStorage 不可写，提示仍可正常关闭。
+    // 隐私模式下 sessionStorage 不可写，提示仍可正常关闭。
   }
 }

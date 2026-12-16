@@ -59,6 +59,21 @@ watchEffect(() => {
 
 // 站点公开配置（站点名/标题/注册入口）进程内拉取一次；失败回落内置默认
 siteStore.load()
+
+// 减少动画为全局开关：布局、弹窗、对局页共用同一份持久化状态
+watchEffect(() => {
+  document.documentElement.classList.toggle('ql-reduced-motion', settingsStore.reducedMotion)
+})
+
+// 虚拟形象缩放：与各席位容器自适应基准尺寸相乘，设置改动即时生效
+watchEffect(() => {
+  document.documentElement.style.setProperty('--ql-avatar-scale', String(settingsStore.avatarScale))
+})
+
+// 棋盘等距几何背景透明度：全局 CSS 变量，背景层统一消费
+watchEffect(() => {
+  document.documentElement.style.setProperty('--bt-backdrop-opacity', String(settingsStore.backdropOpacity / 100))
+})
 </script>
 
 <template>

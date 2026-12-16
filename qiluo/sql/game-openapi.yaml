@@ -1,10 +1,11 @@
 openapi: 3.0.3
 info:
   title: 七洛AI游戏接口契约
-  version: 1.5.0
+  version: 1.6.0
   description: >
     已确认的实现契约；所有业务接口需要登录。完整游戏载荷字段对应 qiluo-ui/src/types/game.ts，
-    联机/排行/历史/会话输入对应 LobbyContracts，输出对应 LobbyService/LeaderboardService/MultiplayerMatchService。
+    联机/排行/历史/会话/好友输入对应 LobbyContracts（好友请求体为 FriendTarget），输出对应
+    LobbyService/LeaderboardService/MultiplayerMatchService/FriendService。
     /game/** 响应统一 Cache-Control no-store；查询参数中的 userId 一律忽略，身份只来自认证上下文。
 servers:
   - url: /dev-api
@@ -466,6 +467,165 @@ paths:
         过滤过可续期对局；1 名真人的练习房按单人阈值。只读，不推进回合、不创建任务、不产生模型费用。
       responses:
         '200': { $ref: '#/components/responses/LobbySessionsResponse' }
+  /game/friends:
+    get:
+      operationId: getFriendOverview
+      description: >
+        game:plaza:list 权限。好友总览：friends（带 presence，≤200）、incoming/outgoing（待处理申请，≤100）、
+        invites/sentInvites（仅有效邀请，≤100）与 summary 六个一级键恒存在；时间均为 ISO-8601 UTC 字符串，avatar 可 null。
+        只返回公开字段（userId/nickName/avatar/createdAt 等），不含登录账号/邮箱/手机。严格 JSON 校验失败 400、
+        未登录 401、无权限或本人账号不可用 403、缺表 500（中文 msg）；响应自动带 Cache-Control: no-store。
+      responses:
+        '200': { $ref: '#/components/responses/FriendOverviewResponse' }
+        '401': { $ref: '#/components/responses/FriendError' }
+        '403': { $ref: '#/components/responses/FriendError' }
+  /game/friends/summary:
+    get:
+      operationId: getFriendSummary
+      description: >
+        game:plaza:list 权限。红点摘要（只统计有效项）：incomingRequests=有效收到申请数、invites=有效收到邀请数
+        （红点=两者之和）、pending=我发出的有效待处理申请数（不参与红点）。只读，不推进对局、不创建 AI 任务、不产生模型费用。
+      responses:
+        '200': { $ref: '#/components/responses/FriendSummaryResponse' }
+        '401': { $ref: '#/components/responses/FriendError' }
+        '403': { $ref: '#/components/responses/FriendError' }
+  /game/friends/search:
+    get:
+      operationId: searchFriends
+      description: >
+        game:plaza:list 权限。昵称模糊 + 纯数字 user_id 精确（精确命中排最前）；排除自己与停用/删除账号；
+        关键词 trim 后 1..64 否则 400「请输入昵称或用户ID」/「搜索关键词过长」。结果最多 20 条（SQL 多取 1 条判定 truncated）；
+        relation 优先级 FRIEND > OUTGOING > INCOMING > NONE；只返回 userId/nickName/avatar/relation。
+      parameters:
+        - name: keyword
+          in: query
+          required: false
+          schema: { type: string, maxLength: 64 }
+          description: 昵称片段或纯数字用户 ID；空/纯空白 400，超过 64 字符 400。
+      responses:
+        '200': { $ref: '#/components/responses/FriendSearchResponse' }
+        '400': { $ref: '#/components/responses/FriendError' }
+        '401': { $ref: '#/components/responses/FriendError' }
+        '403': { $ref: '#/components/responses/FriendError' }
+  /game/friends/requests:
+    post:
+      operationId: requestFriend
+      description: >
+        game:match:play 权限。发起好友申请；请求体只允许 FriendTarget{userId}（严格 JSON：未知字段、重复键、尾随 JSON、
+        字符串数字、浮点、空串与 null 一律 400「请求参数或动作格式不符合契约」）。同向已存在幂等 200；
+        400「不能添加自己为好友」；404「玩家不存在或不可用」；409「你们已经是好友」/「对方已向你发出申请，请在申请列表处理」/
+        「待处理申请已达上限」（发出与收到双向各 ≤100，失效行不计）。
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/FriendTarget' }
+      responses:
+        '200': { $ref: '#/components/responses/FriendOverviewResponse' }
+        '400': { $ref: '#/components/responses/FriendError' }
+        '401': { $ref: '#/components/responses/FriendError' }
+        '403': { $ref: '#/components/responses/FriendError' }
+        '404': { $ref: '#/components/responses/FriendError' }
+        '409': { $ref: '#/components/responses/FriendError' }
+  /game/friends/requests/{requesterId}/accept:
+    parameters:
+      - { name: requesterId, in: path, required: true, schema: { type: integer, format: int64 }, description: 申请发起人 userId（非数字/溢出 400）。 }
+    post:
+      operationId: acceptFriendRequest
+      description: >
+        game:match:play 权限。同意申请：单事务内成对写入 game_friend 关系并删除双向待处理申请；并发第二次返回 404，
+        唯一键冲突按已好友幂等。404「申请不存在或已处理」/「玩家不存在或不可用」（对方停用删除时同时清理双向遗留申请）；
+        409「好友数量已达上限」（双方均须 < 200）。
+      responses:
+        '200': { $ref: '#/components/responses/FriendOverviewResponse' }
+        '400': { $ref: '#/components/responses/FriendError' }
+        '401': { $ref: '#/components/responses/FriendError' }
+        '403': { $ref: '#/components/responses/FriendError' }
+        '404': { $ref: '#/components/responses/FriendError' }
+        '409': { $ref: '#/components/responses/FriendError' }
+  /game/friends/requests/{requesterId}/reject:
+    parameters:
+      - { name: requesterId, in: path, required: true, schema: { type: integer, format: int64 }, description: 申请发起人 userId。 }
+    post:
+      operationId: rejectFriendRequest
+      description: game:match:play 权限。拒绝申请并删除待处理行，不通知申请人；404「申请不存在或已处理」。
+      responses:
+        '200': { $ref: '#/components/responses/FriendOverviewResponse' }
+        '404': { $ref: '#/components/responses/FriendError' }
+  /game/friends/requests/{targetId}:
+    parameters:
+      - { name: targetId, in: path, required: true, schema: { type: integer, format: int64 }, description: 被申请人 userId（仅能撤回我发出的申请）。 }
+    delete:
+      operationId: cancelFriendRequest
+      description: game:match:play 权限。撤回我发出的待处理申请；不存在 404「申请不存在或已处理」。
+      responses:
+        '200': { $ref: '#/components/responses/FriendOverviewResponse' }
+        '404': { $ref: '#/components/responses/FriendError' }
+  /game/friends/{friendId}:
+    parameters:
+      - { name: friendId, in: path, required: true, schema: { type: integer, format: int64 }, description: 好友 userId。 }
+    delete:
+      operationId: deleteFriend
+      description: >
+        game:match:play 权限。删除好友：事务内双删关系行、双向待处理申请与双方互发的房间邀请；不踢房、不中止在途对局；
+        非好友幂等 200。
+      responses:
+        '200': { $ref: '#/components/responses/FriendOverviewResponse' }
+        '401': { $ref: '#/components/responses/FriendError' }
+        '403': { $ref: '#/components/responses/FriendError' }
+  /game/rooms/{roomId}/invites:
+    parameters:
+      - { name: roomId, in: path, required: true, schema: { type: string }, description: 房间 UUID。 }
+    post:
+      operationId: inviteFriendToRoom
+      description: >
+        game:match:play 权限。向好友发送房间邀请；调用方必须是该房间成员（非成员与房间不存在同为 404「房间不存在」）。
+        请求体只允许 FriendTarget{userId}。400「不能邀请自己」/「只能邀请好友」；404「玩家不存在或不可用」；
+        409「房间已开始，无法邀请」/「对方已在房间中」/「房间已满」/「待处理邀请已达上限」（发出与收到双向各 ≤100）；
+        相同 (roomId, toUserId) 已存在邀请幂等 200 且不覆盖原邀请人；被邀请人忙碌不拒发，接受时强校验。
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/FriendTarget' }
+      responses:
+        '200': { $ref: '#/components/responses/FriendOverviewResponse' }
+        '400': { $ref: '#/components/responses/FriendError' }
+        '404': { $ref: '#/components/responses/FriendError' }
+        '409': { $ref: '#/components/responses/FriendError' }
+  /game/rooms/{roomId}/invites/{userId}:
+    parameters:
+      - { name: roomId, in: path, required: true, schema: { type: string }, description: 房间 UUID。 }
+      - { name: userId, in: path, required: true, schema: { type: integer, format: int64 }, description: 被邀请人 userId。 }
+    delete:
+      operationId: cancelRoomInvite
+      description: >
+        game:match:play 权限。撤回房间邀请：仅邀请人或房主可撤回，其他情况一律 404「邀请不存在或已失效」（不泄露房间是否存在）。
+      responses:
+        '200': { $ref: '#/components/responses/FriendOverviewResponse' }
+        '404': { $ref: '#/components/responses/FriendError' }
+  /game/friends/invites/{roomId}/accept:
+    parameters:
+      - { name: roomId, in: path, required: true, schema: { type: string }, description: 房间 UUID。 }
+    post:
+      operationId: acceptRoomInvite
+      description: >
+        game:match:play 权限。接受房间邀请并加入房间，返回 RoomView（LobbyRoomView）；复用房间加入语义
+        （占座、新成员加入重置其他非房主准备）。404「邀请不存在或已失效」/「房间不存在」；409「邀请已失效」/
+        「这间房间已经开局」/「房间已满」/已在其他联机上下文（文案同加入房间，占用时邀请保留）；已在本房间 200 幂等并删除邀请。
+      responses:
+        '200': { $ref: '#/components/responses/LobbyRoomResponse' }
+        '404': { $ref: '#/components/responses/FriendError' }
+        '409': { $ref: '#/components/responses/FriendError' }
+  /game/friends/invites/{roomId}/reject:
+    parameters:
+      - { name: roomId, in: path, required: true, schema: { type: string }, description: 房间 UUID。 }
+    post:
+      operationId: rejectRoomInvite
+      description: game:match:play 权限。拒绝房间邀请并删除待处理行；邀请已失效同样清理并返回 404「邀请不存在或已失效」。
+      responses:
+        '200': { $ref: '#/components/responses/FriendOverviewResponse' }
+        '404': { $ref: '#/components/responses/FriendError' }
 components:
   securitySchemes:
     bearerAuth: { type: http, scheme: bearer }
@@ -643,6 +803,52 @@ components:
               code: { type: integer }
               msg: { type: string }
               data: { type: array, items: { $ref: '#/components/schemas/LobbySessionSummary' } }
+    FriendOverviewResponse:
+      description: 好友总览；friends/incoming/outgoing/invites/sentInvites/summary 六个一级键恒存在，失效申请与邀请不可见也不计数。
+      content:
+        application/json:
+          schema:
+            type: object
+            required: [code, msg, data]
+            properties:
+              code: { type: integer }
+              msg: { type: string }
+              data: { $ref: '#/components/schemas/FriendOverview' }
+    FriendSummaryResponse:
+      description: 红点摘要；红点 = incomingRequests + invites，pending 不参与红点。
+      content:
+        application/json:
+          schema:
+            type: object
+            required: [code, msg, data]
+            properties:
+              code: { type: integer }
+              msg: { type: string }
+              data: { $ref: '#/components/schemas/FriendSummary' }
+    FriendSearchResponse:
+      description: 玩家搜索结果；items 最多 20 条，truncated=true 表示命中超过上限。
+      content:
+        application/json:
+          schema:
+            type: object
+            required: [code, msg, data]
+            properties:
+              code: { type: integer }
+              msg: { type: string }
+              data: { $ref: '#/components/schemas/FriendSearchResult' }
+    FriendError:
+      description: >
+        好友/房间邀请业务错误：HTTP 真实状态 400/401/403/404/409，体 code 同值、msg 为中文固定文案
+        （如「你们已经是好友」「对方已在房间中」「房间已满」「邀请不存在或已失效」）；400 同时覆盖严格 JSON 校验失败
+        「请求参数或动作格式不符合契约」与搜索关键词为空/过长。
+      content:
+        application/json:
+          schema:
+            type: object
+            required: [code, msg]
+            properties:
+              code: { type: integer, enum: [400, 401, 403, 404, 409] }
+              msg: { type: string }
     LobbyError:
       description: 联机/排行/历史/会话业务错误；HTTP 真实状态 400/403/404/409，体 code 同值、msg 为本地固定文案。
       content:
@@ -1519,3 +1725,91 @@ components:
             properties:
               source: { type: string, enum: [HUMAN, MODEL, LOCAL, SYSTEM, TIMEOUT] }
               hosted: { type: boolean }
+    FriendTarget:
+      type: object
+      additionalProperties: false
+      required: [userId]
+      properties:
+        userId: { type: integer, format: int64, description: 目标用户 userId；不做最小值约束，≤0 与不存在同为 404，不泄露账号是否存在。 }
+      description: 发起好友申请与发送房间邀请的请求体（LobbyContracts.FriendTarget）。身份只来自认证上下文；未知字段、重复键、尾随 JSON、字符串数字、浮点、空串与 null 均 400。
+    FriendRelation:
+      type: string
+      enum: [NONE, FRIEND, OUTGOING, INCOMING]
+      description: 搜索结果中我与对方的关系，优先级 FRIEND > OUTGOING > INCOMING > NONE。
+    FriendPresence:
+      type: string
+      enum: [IDLE, IN_ROOM, IN_QUEUE, IN_MATCH]
+      description: 好友联机活动状态（IN_MATCH > IN_QUEUE > IN_ROOM > IDLE），由房间/队列/对局表推断；不代表是否登录，不新增心跳表与 Redis 写入。
+    FriendUserRow:
+      type: object
+      required: [userId, nickName, avatar, createdAt]
+      properties:
+        userId: { type: integer, format: int64 }
+        nickName: { type: string }
+        avatar: { type: string, nullable: true }
+        createdAt: { type: string, description: ISO-8601 UTC 字符串（成为好友或发起申请的时间）。 }
+    FriendRow:
+      allOf:
+        - { $ref: '#/components/schemas/FriendUserRow' }
+        - type: object
+          required: [presence]
+          properties:
+            presence: { $ref: '#/components/schemas/FriendPresence' }
+      description: friends 数组项 = FriendUserRow + presence；按 game_friend.create_time 倒序、同时间 friendId 升序，最多 200 条。
+    FriendInviteRow:
+      type: object
+      required: [roomId, roomCode, gameType, gameName, fromUserId, fromNickName, fromAvatar, createdAt]
+      properties:
+        roomId: { type: string, description: 房间 UUID。 }
+        roomCode: { type: string, pattern: '^[0-9]{6}$', description: 6 位房间号字符串，保留前导 0。 }
+        gameType: { type: string, description: 目录游戏类型（房间不含 ADVENTURE）。 }
+        gameName: { type: string }
+        fromUserId: { type: integer, format: int64 }
+        fromNickName: { type: string }
+        fromAvatar: { type: string, nullable: true }
+        createdAt: { type: string }
+      description: 收到的有效房间邀请（房间 WAITING 且未满、邀请人与被邀请人均可用且仍是好友）；最多 100 条。
+    SentInviteRow:
+      type: object
+      required: [roomId, roomCode, toUserId, toNickName, toAvatar, createdAt]
+      properties:
+        roomId: { type: string, description: 房间 UUID。 }
+        roomCode: { type: string, pattern: '^[0-9]{6}$' }
+        toUserId: { type: integer, format: int64 }
+        toNickName: { type: string }
+        toAvatar: { type: string, nullable: true }
+        createdAt: { type: string }
+      description: 我发出的有效房间邀请；不含 gameType/gameName/from*。
+    FriendSummary:
+      type: object
+      required: [incomingRequests, invites, pending]
+      properties:
+        incomingRequests: { type: integer, minimum: 0, description: 有效收到的好友申请数。 }
+        invites: { type: integer, minimum: 0, description: 有效收到的房间邀请数；红点 = incomingRequests + invites。 }
+        pending: { type: integer, minimum: 0, description: 我发出的有效待处理申请数（不参与红点）。 }
+    FriendOverview:
+      type: object
+      required: [friends, incoming, outgoing, invites, sentInvites, summary]
+      properties:
+        friends: { type: array, maxItems: 200, items: { $ref: '#/components/schemas/FriendRow' } }
+        incoming: { type: array, maxItems: 100, items: { $ref: '#/components/schemas/FriendUserRow' } }
+        outgoing: { type: array, maxItems: 100, items: { $ref: '#/components/schemas/FriendUserRow' } }
+        invites: { type: array, maxItems: 100, items: { $ref: '#/components/schemas/FriendInviteRow' } }
+        sentInvites: { type: array, maxItems: 100, items: { $ref: '#/components/schemas/SentInviteRow' } }
+        summary: { $ref: '#/components/schemas/FriendSummary' }
+      description: 好友总览；只含公开字段，不含登录账号、邮箱、手机；所有写操作成功都返回最新总览（接受邀请除外，返回 RoomView）。
+    FriendSearchRow:
+      type: object
+      required: [userId, nickName, avatar, relation]
+      properties:
+        userId: { type: integer, format: int64 }
+        nickName: { type: string }
+        avatar: { type: string, nullable: true }
+        relation: { $ref: '#/components/schemas/FriendRelation' }
+      description: 搜索结果行，只含公开字段与关系。
+    FriendSearchResult:
+      type: object
+      required: [items, truncated]
+      properties:
+        items: { type: array, maxItems: 20, items: { $ref: '#/components/schemas/FriendSearchRow' } }
+        truncated: { type: boolean, description: true 表示命中超过 20 条，需提示用户细化关键词。 }

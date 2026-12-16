@@ -350,3 +350,27 @@ export interface SeatExtras {
 /** 后端恒给这些字段；用 Partial 只为兼容 mock 与旧缓存响应 */
 export type BoardMatch = import('./game').GameMatch & Partial<MatchExtras>
 export type BoardSeat = import('./game').GameSeat & Partial<SeatExtras>
+
+/* ---------- 好友与房间邀请（追加，字段名与 com.qiluo.common.game.LobbyContracts 逐字一致） ---------- */
+
+/** 搜索结果里我与对方的关系：无关系 / 已是好友 / 我已申请 / 对方已申请我。 */
+export type FriendRelation = 'NONE' | 'FRIEND' | 'OUTGOING' | 'INCOMING'
+/** 好友联机活动状态（由服务端按房间/队列/对局推断，不代表是否登录）。 */
+export type FriendPresence = 'IDLE' | 'IN_ROOM' | 'IN_QUEUE' | 'IN_MATCH'
+
+/** 好友/申请用户行；`friends` 行另含 `presence`（见 FriendRow），可空字段用 null。 */
+export interface FriendUserRow { userId: number; nickName: string; avatar: string | null; createdAt: string }
+/** 我的好友行 = FriendUserRow + 联机活动状态（结构等价于 02 的 `FriendUserRow & { presence: FriendPresence }`）。 */
+export type FriendRow = FriendUserRow & { presence: FriendPresence }
+/** 收到的有效房间邀请行；`roomCode` 为 6 位字符串，保留前导 0。 */
+export interface FriendInviteRow { roomId: string; roomCode: string; gameType: GameType; gameName: string; fromUserId: number; fromNickName: string; fromAvatar: string | null; createdAt: string }
+/** 我发出的有效房间邀请行（不含 gameType/gameName/from*）。 */
+export interface SentInviteRow { roomId: string; roomCode: string; toUserId: number; toNickName: string; toAvatar: string | null; createdAt: string }
+/** 红点摘要：红点只计 `incomingRequests + invites`；`pending` 不参与红点（语义见 02 Q-01）。 */
+export interface FriendSummary { incomingRequests: number; invites: number; pending: number }
+/** 好友总览：friends ≤200、incoming/outgoing ≤100、invites/sentInvites ≤100（仅有效项）。 */
+export interface FriendOverview { friends: FriendRow[]; incoming: FriendUserRow[]; outgoing: FriendUserRow[]; invites: FriendInviteRow[]; sentInvites: SentInviteRow[]; summary: FriendSummary }
+/** 搜索行：只含公开字段与关系，不含登录账号/邮箱/手机。 */
+export interface FriendSearchRow { userId: number; nickName: string; avatar: string | null; relation: FriendRelation }
+/** 搜索结果：items ≤20；truncated=true 表示命中超过上限，需提示用户细化关键词。 */
+export interface FriendSearchResult { items: FriendSearchRow[]; truncated: boolean }

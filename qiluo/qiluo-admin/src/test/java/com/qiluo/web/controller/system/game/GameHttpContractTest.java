@@ -9,6 +9,7 @@ import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.doAnswer;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.mockingDetails;
+import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.reset;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoInteractions;
@@ -29,7 +30,9 @@ import com.qiluo.common.game.GameContracts.Autopilot;
 import com.qiluo.common.game.GameContracts.Command;
 import com.qiluo.common.game.GameException;
 import com.qiluo.common.game.LobbyContracts.Board;
+import com.qiluo.common.game.LobbyContracts.FriendTarget;
 import com.qiluo.common.game.LobbyContracts.JoinRoom;
+import com.qiluo.common.game.api.FriendService;
 import com.qiluo.common.game.api.GameModelService;
 import com.qiluo.common.game.api.GameService;
 import com.qiluo.common.game.api.LeaderboardService;
@@ -83,11 +86,12 @@ class GameHttpContractTest {
   @Autowired private LobbyService lobbies;
   @Autowired private LeaderboardService leaderboards;
   @Autowired private MultiplayerMatchService multiplayer;
+  @Autowired private FriendService friends;
   private MockMvc mvc;
 
   @BeforeEach
   void setup() {
-    reset(games, models, lobbies, leaderboards, multiplayer);
+    reset(games, models, lobbies, leaderboards, multiplayer, friends);
     mvc = MockMvcBuilders.webAppContextSetup(context).apply(springSecurity()).build();
   }
 
@@ -100,7 +104,7 @@ class GameHttpContractTest {
   }
 
   static Stream<Arguments> routes() {
-    return Stream.of(
+    Stream<Arguments> existing = Stream.of(
         Arguments.of("GET", "/game/catalog", ""),
         Arguments.of("GET", "/game/catalog/GOMOKU", ""),
         Arguments.of("GET", "/game/models", ""),
@@ -144,6 +148,31 @@ class GameHttpContractTest {
         Arguments.of("GET", "/monitor/gameAi/quota", ""),
         Arguments.of("PUT", "/monitor/gameAi/quota",
             "{\"dailyCalls\":1,\"dailyTokens\":1024,\"rpm\":1,\"concurrency\":1,\"usedCalls\":0,\"usedTokens\":0}"));
+    return Stream.concat(existing,
+        friendCalls().stream().map(call -> Arguments.of(call.method(), call.path(), call.body())));
+  }
+
+  /** 好友/邀请 12 端点：读端点只认 {@code game:plaza:list}，写端点（POST/DELETE）只认 {@code game:match:play}。 */
+  static List<FriendCall> friendCalls() {
+    return List.of(
+        new FriendCall("GET", "/game/friends", ""),
+        new FriendCall("GET", "/game/friends/summary", ""),
+        new FriendCall("GET", "/game/friends/search?keyword=ab", ""),
+        new FriendCall("POST", "/game/friends/requests", friendTarget()),
+        new FriendCall("POST", "/game/friends/requests/2/accept", ""),
+        new FriendCall("POST", "/game/friends/requests/2/reject", ""),
+        new FriendCall("DELETE", "/game/friends/requests/2", ""),
+        new FriendCall("DELETE", "/game/friends/2", ""),
+        new FriendCall("POST", "/game/rooms/012345/invites", friendTarget()),
+        new FriendCall("DELETE", "/game/rooms/012345/invites/2", ""),
+        new FriendCall("POST", "/game/friends/invites/012345/accept", ""),
+        new FriendCall("POST", "/game/friends/invites/012345/reject", ""));
+  }
+
+  private record FriendCall(String method, String path, String body) {
+    boolean write() {
+      return !"GET".equals(method);
+    }
   }
 
   @ParameterizedTest
@@ -153,7 +182,7 @@ class GameHttpContractTest {
     // 既有认证入口沿用 AjaxResult.code=401，不更改原系统 HTTP 状态兼容行为。
     mvc.perform(request(HttpMethod.valueOf(method), path).contentType(MediaType.APPLICATION_JSON)
         .content(body)).andExpect(jsonPath("$.code").value(401));
-    verifyNoInteractions(games, models);
+    verifyNoInteractions(games, models, friends);
   }
 
   @ParameterizedTest
@@ -163,7 +192,7 @@ class GameHttpContractTest {
     mvc.perform(request(HttpMethod.valueOf(method), path).with(login())
         .contentType(MediaType.APPLICATION_JSON).content(body))
         .andExpect(status().isForbidden()).andExpect(jsonPath("$.code").value(403));
-    verifyNoInteractions(games, models);
+    verifyNoInteractions(games, models, friends);
   }
 
   @Test
@@ -562,6 +591,281 @@ class GameHttpContractTest {
     verifyNoInteractions(leaderboards);
   }
 
+  @Test
+  void Friends_AllTwelveEndpoints_ReturnAjaxSuccessWithRequiredPermission() throws Exception {
+    stubFriendSuccess();
+    for (FriendCall call : friendCalls()) {
+      var result = mvc.perform(request(HttpMethod.valueOf(call.method()), call.path())
+              .with(login(call.write() ? "game:match:play" : "game:plaza:list"))
+              .contentType(MediaType.APPLICATION_JSON).content(call.body()))
+          .andExpect(status().isOk())
+          .andExpect(jsonPath("$.code").value(200))
+          .andExpect(jsonPath("$.msg").value("操作成功"));
+      if ("/game/friends/invites/012345/accept".equals(call.path())) {
+        // 接受邀请返回 RoomView（最小形状）；服务替身只验证 HTTP 200 与 AjaxResult 包装。
+        result.andExpect(jsonPath("$.data.id").value("r1"));
+      } else if ("/game/friends".equals(call.path())) {
+        result.andExpect(jsonPath("$.data.friends").isArray())
+            .andExpect(jsonPath("$.data.summary.incomingRequests").value(0));
+      }
+    }
+    verify(friends).overview(7);
+    verify(friends).summary(7);
+    verify(friends).search(7, "ab");
+    verify(friends).request(eq(7L), eq(new FriendTarget(1L)));
+    verify(friends).accept(7, 2);
+    verify(friends).reject(7, 2);
+    verify(friends).cancel(7, 2);
+    verify(friends).delete(7, 2);
+    verify(friends).invite(eq(7L), eq("012345"), eq(new FriendTarget(1L)));
+    verify(friends).cancelInvite(7, "012345", 2);
+    verify(friends).acceptInvite(7, "012345");
+    verify(friends).rejectInvite(7, "012345");
+  }
+
+  @Test
+  void Friends_PlazaListOnly_Reads200Writes403() throws Exception {
+    stubFriendSuccess();
+    for (FriendCall call : friendCalls()) {
+      var result = mvc.perform(request(HttpMethod.valueOf(call.method()), call.path())
+          .with(login("game:plaza:list"))
+          .contentType(MediaType.APPLICATION_JSON).content(call.body()));
+      if (call.write()) {
+        result.andExpect(status().isForbidden()).andExpect(jsonPath("$.code").value(403));
+      } else {
+        result.andExpect(status().isOk()).andExpect(jsonPath("$.code").value(200));
+      }
+    }
+    verify(friends).overview(7);
+    verify(friends).summary(7);
+    verify(friends).search(7, "ab");
+    verify(friends, never()).request(eq(7L), any(FriendTarget.class));
+    verify(friends, never()).accept(7, 2);
+    verify(friends, never()).reject(7, 2);
+    verify(friends, never()).cancel(7, 2);
+    verify(friends, never()).delete(7, 2);
+    verify(friends, never()).invite(eq(7L), eq("012345"), any(FriendTarget.class));
+    verify(friends, never()).cancelInvite(7, "012345", 2);
+    verify(friends, never()).acceptInvite(7, "012345");
+    verify(friends, never()).rejectInvite(7, "012345");
+  }
+
+  @Test
+  void Friends_MatchPlayOnly_Writes200Reads403() throws Exception {
+    stubFriendSuccess();
+    for (FriendCall call : friendCalls()) {
+      var result = mvc.perform(request(HttpMethod.valueOf(call.method()), call.path())
+          .with(login("game:match:play"))
+          .contentType(MediaType.APPLICATION_JSON).content(call.body()));
+      if (call.write()) {
+        result.andExpect(status().isOk()).andExpect(jsonPath("$.code").value(200));
+      } else {
+        result.andExpect(status().isForbidden()).andExpect(jsonPath("$.code").value(403));
+      }
+    }
+    verify(friends).request(eq(7L), eq(new FriendTarget(1L)));
+    verify(friends).accept(7, 2);
+    verify(friends).reject(7, 2);
+    verify(friends).cancel(7, 2);
+    verify(friends).delete(7, 2);
+    verify(friends).invite(eq(7L), eq("012345"), eq(new FriendTarget(1L)));
+    verify(friends).cancelInvite(7, "012345", 2);
+    verify(friends).acceptInvite(7, "012345");
+    verify(friends).rejectInvite(7, "012345");
+    verify(friends, never()).overview(7);
+    verify(friends, never()).summary(7);
+    verify(friends, never()).search(eq(7L), any());
+  }
+
+  static Stream<String> invalidFriendTargets() {
+    return Stream.of(
+        "{\"userId\":1,\"extra\":1}",
+        "{\"userId\":1,\"userId\":2}",
+        "{\"userId\":\"1\"}",
+        "{\"userId\":1.5}",
+        "{\"userId\":\"\"}",
+        "{\"userId\":null}",
+        "{}",
+        "{\"userId\":[1]}",
+        "{\"userId\":true}",
+        "{\"userId\":1}{}");
+  }
+
+  @ParameterizedTest
+  @MethodSource("invalidFriendTargets")
+  void FriendWrite_InvalidTargetBody_RejectsBeforeService(String body) throws Exception {
+    for (String path : List.of("/game/friends/requests", "/game/rooms/012345/invites")) {
+      mvc.perform(post(path).with(login("game:match:play"))
+              .contentType(MediaType.APPLICATION_JSON).content(body))
+          .andExpect(status().isBadRequest())
+          .andExpect(jsonPath("$.code").value(400))
+          .andExpect(jsonPath("$.msg").value("请求参数或动作格式不符合契约"));
+    }
+    verifyNoInteractions(friends);
+  }
+
+  @Test
+  void FriendWrite_ValidTarget_MapsBodyAndIgnoresClientOwner() throws Exception {
+    stubFriendSuccess();
+    mvc.perform(post("/game/friends/requests?userId=8").with(login("game:match:play"))
+            .contentType(MediaType.APPLICATION_JSON).content("{\"userId\":3}"))
+        .andExpect(status().isOk());
+    mvc.perform(post("/game/rooms/012345/invites?userId=8").with(login("game:match:play"))
+            .contentType(MediaType.APPLICATION_JSON).content("{\"userId\":4}"))
+        .andExpect(status().isOk());
+    var requestTarget = org.mockito.ArgumentCaptor.forClass(FriendTarget.class);
+    verify(friends).request(eq(7L), requestTarget.capture());
+    assertEquals(3L, requestTarget.getValue().userId());
+    var inviteTarget = org.mockito.ArgumentCaptor.forClass(FriendTarget.class);
+    verify(friends).invite(eq(7L), eq("012345"), inviteTarget.capture());
+    assertEquals(4L, inviteTarget.getValue().userId());
+  }
+
+  @Test
+  void Friends_SearchBlankOrOverlongKeyword_MapsServiceValidationTo400() throws Exception {
+    when(friends.search(7, null)).thenThrow(new GameException(400, "请输入昵称或用户ID"));
+    when(friends.search(7, "")).thenThrow(new GameException(400, "请输入昵称或用户ID"));
+    when(friends.search(7, "   ")).thenThrow(new GameException(400, "请输入昵称或用户ID"));
+    String overlong = "a".repeat(65);
+    when(friends.search(7, overlong)).thenThrow(new GameException(400, "搜索关键词过长"));
+    // 依次覆盖：缺参（null）、空串、纯空白、65 字符超长；控制器只透传，由服务层校验并抛 GameException。
+    mvc.perform(get("/game/friends/search").with(login("game:plaza:list")))
+        .andExpect(status().isBadRequest()).andExpect(jsonPath("$.code").value(400))
+        .andExpect(jsonPath("$.msg").value("请输入昵称或用户ID"));
+    mvc.perform(get("/game/friends/search").param("keyword", "").with(login("game:plaza:list")))
+        .andExpect(status().isBadRequest()).andExpect(jsonPath("$.msg").value("请输入昵称或用户ID"));
+    mvc.perform(get("/game/friends/search").param("keyword", "   ").with(login("game:plaza:list")))
+        .andExpect(status().isBadRequest()).andExpect(jsonPath("$.msg").value("请输入昵称或用户ID"));
+    mvc.perform(get("/game/friends/search").param("keyword", overlong)
+            .with(login("game:plaza:list")))
+        .andExpect(status().isBadRequest()).andExpect(jsonPath("$.msg").value("搜索关键词过长"));
+    verify(friends).search(7, null);
+    verify(friends).search(7, "");
+    verify(friends).search(7, "   ");
+    verify(friends).search(7, overlong);
+  }
+
+  @Test
+  void Friends_SearchValidKeyword_ReturnsServiceResult() throws Exception {
+    var result = object().put("truncated", false);
+    result.putArray("items");
+    when(friends.search(7, "ab")).thenReturn(result);
+    mvc.perform(get("/game/friends/search?keyword=ab&userId=8").with(login("game:plaza:list")))
+        .andExpect(status().isOk())
+        .andExpect(jsonPath("$.code").value(200))
+        .andExpect(jsonPath("$.data.truncated").value(false))
+        .andExpect(jsonPath("$.data.items").isArray());
+    verify(friends).search(7, "ab");
+  }
+
+  static Stream<String> invalidFriendPaths() {
+    return Stream.of(
+        "POST /game/friends/requests/abc/accept",
+        "POST /game/friends/requests/1.5/accept",
+        "POST /game/friends/requests/abc/reject",
+        "DELETE /game/friends/requests/abc",
+        "DELETE /game/friends/abc",
+        "DELETE /game/rooms/012345/invites/abc",
+        "DELETE /game/rooms/012345/invites/1.5");
+  }
+
+  @ParameterizedTest
+  @MethodSource("invalidFriendPaths")
+  void FriendPath_NonNumericId_RejectsBeforeService(String route) throws Exception {
+    String[] parts = route.split(" ", 2);
+    mvc.perform(request(HttpMethod.valueOf(parts[0]), parts[1]).with(login("game:match:play")))
+        .andExpect(status().isBadRequest())
+        .andExpect(jsonPath("$.code").value(400))
+        .andExpect(jsonPath("$.msg").value("请求参数或动作格式不符合契约"));
+    verifyNoInteractions(friends);
+  }
+
+  @Test
+  void Friends_BusinessErrors_MapToRealHttpStatusAndChineseMessage() throws Exception {
+    when(friends.request(7, new FriendTarget(1L)))
+        .thenThrow(new GameException(409, "你们已经是好友"));
+    when(friends.accept(7, 2)).thenThrow(new GameException(404, "玩家不存在或不可用"));
+    when(friends.request(7, new FriendTarget(8L)))
+        .thenThrow(new GameException(400, "不能添加自己为好友"));
+    when(friends.invite(7, "012345", new FriendTarget(3L)))
+        .thenThrow(new GameException(409, "对方已在房间中"));
+    when(friends.acceptInvite(7, "012345"))
+        .thenThrow(new GameException(409, "这间房间已经开局"));
+    mvc.perform(post("/game/friends/requests").with(login("game:match:play"))
+            .contentType(MediaType.APPLICATION_JSON).content("{\"userId\":1}"))
+        .andExpect(status().isConflict()).andExpect(jsonPath("$.code").value(409))
+        .andExpect(jsonPath("$.msg").value("你们已经是好友"));
+    mvc.perform(post("/game/friends/requests/2/accept").with(login("game:match:play")))
+        .andExpect(status().isNotFound()).andExpect(jsonPath("$.code").value(404))
+        .andExpect(jsonPath("$.msg").value("玩家不存在或不可用"));
+    mvc.perform(post("/game/friends/requests").with(login("game:match:play"))
+            .contentType(MediaType.APPLICATION_JSON).content("{\"userId\":8}"))
+        .andExpect(status().isBadRequest()).andExpect(jsonPath("$.code").value(400))
+        .andExpect(jsonPath("$.msg").value("不能添加自己为好友"));
+    mvc.perform(post("/game/rooms/012345/invites").with(login("game:match:play"))
+            .contentType(MediaType.APPLICATION_JSON).content("{\"userId\":3}"))
+        .andExpect(status().isConflict()).andExpect(jsonPath("$.code").value(409))
+        .andExpect(jsonPath("$.msg").value("对方已在房间中"));
+    mvc.perform(post("/game/friends/invites/012345/accept").with(login("game:match:play")))
+        .andExpect(status().isConflict()).andExpect(jsonPath("$.code").value(409))
+        .andExpect(jsonPath("$.msg").value("这间房间已经开局"));
+  }
+
+  @Test
+  void Friends_UnexpectedError_ReturnsSanitized500() throws Exception {
+    when(friends.overview(7)).thenThrow(new IllegalStateException("内部堆栈原文"));
+    mvc.perform(get("/game/friends").with(login("game:plaza:list")))
+        .andExpect(status().isInternalServerError())
+        .andExpect(jsonPath("$.code").value(500))
+        .andExpect(jsonPath("$.msg").value("游戏服务暂不可用，请同步重试"));
+  }
+
+  private void stubFriendSuccess() {
+    when(friends.overview(7)).thenReturn(friendOverview());
+    when(friends.summary(7)).thenReturn(friendSummary());
+    var search = object().put("truncated", false);
+    search.putArray("items");
+    when(friends.search(7, "ab")).thenReturn(search);
+    when(friends.request(eq(7L), any(FriendTarget.class))).thenReturn(friendOverview());
+    when(friends.accept(7, 2)).thenReturn(friendOverview());
+    when(friends.reject(7, 2)).thenReturn(friendOverview());
+    when(friends.cancel(7, 2)).thenReturn(friendOverview());
+    when(friends.delete(7, 2)).thenReturn(friendOverview());
+    when(friends.invite(eq(7L), eq("012345"), any(FriendTarget.class)))
+        .thenReturn(friendOverview());
+    when(friends.cancelInvite(7, "012345", 2)).thenReturn(friendOverview());
+    when(friends.acceptInvite(7, "012345")).thenReturn(roomView());
+    when(friends.rejectInvite(7, "012345")).thenReturn(friendOverview());
+  }
+
+  private static com.fasterxml.jackson.databind.node.ObjectNode friendOverview() {
+    var view = object();
+    view.putArray("friends");
+    view.putArray("incoming");
+    view.putArray("outgoing");
+    view.putArray("invites");
+    view.putArray("sentInvites");
+    view.set("summary", friendSummary());
+    return view;
+  }
+
+  private static com.fasterxml.jackson.databind.node.ObjectNode friendSummary() {
+    return object().put("incomingRequests", 0).put("invites", 0).put("pending", 0);
+  }
+
+  /** 最小合法 RoomView：服务端真实结构由 FriendService 交付，HTTP 契约只验证包装与状态。 */
+  private static com.fasterxml.jackson.databind.node.ObjectNode roomView() {
+    var view = object();
+    view.put("id", "r1").put("code", "012345").put("gameType", "GOMOKU").put("gameName", "五子棋")
+        .put("players", 2).put("status", "WAITING").put("amMember", true);
+    view.putArray("members");
+    return view;
+  }
+
+  private static String friendTarget() {
+    return "{\"userId\":1}";
+  }
+
   private static String command() {
     // action 故意放在版本前面，防止嵌套解析误把同级字段当成尾随 JSON。
     return "{\"commandId\":\"c\",\"action\":{\"type\":\"PLACE\",\"row\":1,\"col\":2},\"expectedVersion\":0}";
@@ -617,7 +921,8 @@ class GameHttpContractTest {
   @Import({SecurityConfig.class, PermissionService.class, PermitAllUrlProperties.class,
       AuthenticationEntryPointImpl.class, GameWebConfiguration.class, GameController.class,
       GameModelController.class, GameAiMonitorController.class, AdventureController.class,
-      GameLobbyController.class, GameSocialController.class, GameExceptionAdvice.class})
+      GameLobbyController.class, GameSocialController.class, GameFriendController.class,
+      GameExceptionAdvice.class})
   static class WebTestConfiguration {
     @Bean
     static InstantiationAwareBeanPostProcessor mockIsolation() {
@@ -652,6 +957,9 @@ class GameHttpContractTest {
 
     @Bean
     MultiplayerMatchService multiplayer() { return mock(MultiplayerMatchService.class); }
+
+    @Bean
+    FriendService friends() { return mock(FriendService.class); }
 
     @Bean
     static MethodValidationPostProcessor validation() {

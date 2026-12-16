@@ -2,6 +2,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { flushPromises, mount, type VueWrapper } from '@vue/test-utils'
 import { computed, defineComponent, h, KeepAlive, nextTick, reactive, ref } from 'vue'
+import { createPinia, setActivePinia } from 'pinia'
 import { adventureDraftError, adventureTextModel, useAdventure, useAdventureWorkshop } from '@/composables/useAdventure'
 import Workshop from '@/views/game/adventure/index.vue'
 import Play from '@/views/game/adventure/play.vue'
@@ -12,9 +13,9 @@ import type { AdventureContentPage, AdventureMatch, CreateAdventure } from '@/ty
 import type { ApiResponse } from '@/types/api'
 
 /** 使用真实 Vue 生命周期和 DOM；只替换 HTTP 与路由边界，不替换业务组合式逻辑。 */
-const api = vi.hoisted(() => ({ listAdventureScripts: vi.fn(), createAdventure: vi.fn(), getAdventure: vi.fn(), getAdventureUpdates: vi.fn(), getAdventureContent: vi.fn(), actAdventure: vi.fn(), abandonAdventure: vi.fn(), listGameModels: vi.fn() }))
+const api = vi.hoisted(() => ({ listAdventureScripts: vi.fn(), createAdventure: vi.fn(), getAdventure: vi.fn(), getAdventureUpdates: vi.fn(), getAdventureContent: vi.fn(), actAdventure: vi.fn(), abandonAdventure: vi.fn(), listGameModels: vi.fn(), getCatalog: vi.fn() }))
 vi.mock('@/api/adventure', () => api)
-vi.mock('@/api/game', async (original) => ({ ...await original<typeof import('@/api/game')>(), listGameModels: api.listGameModels }))
+vi.mock('@/api/game', async (original) => ({ ...await original<typeof import('@/api/game')>(), listGameModels: api.listGameModels, getCatalog: api.getCatalog }))
 const context = reactive({ token: 'session-a', permissions: ['game:match:play', 'game:match:query'], eligible: true, id: 'adventure-a', review: false })
 const push = vi.fn()
 vi.mock('@/stores/user', () => ({ useUserStore: () => context }))
@@ -59,11 +60,13 @@ function workshop() {
 }
 const hidden = (value: boolean) => { Object.defineProperty(document, 'hidden', { configurable: true, value }); document.dispatchEvent(new Event('visibilitychange')) }
 beforeEach(() => {
+  setActivePinia(createPinia())
   vi.useFakeTimers(); vi.resetAllMocks(); hidden(false)
   // Vue 首次创建渲染器会等待浏览器 DevTools 3 秒；提供空 hook，计时器断言仅衡量业务清理。
   vi.stubGlobal('__VUE_DEVTOOLS_GLOBAL_HOOK__', { emit: vi.fn() })
   Object.assign(context, { token: 'session-a', eligible: true, id: 'adventure-a', review: false, permissions: ['game:match:play', 'game:match:query'] })
   api.listAdventureScripts.mockResolvedValue(response(adventureMockScripts)); api.listGameModels.mockResolvedValue(response(seedModels()))
+  api.getCatalog.mockResolvedValue(response({ type: 'ADVENTURE', ruleVersion: 'adventure-qiluo-v1', name: '文字冒险', subtitle: '', description: '', players: '单人冒险', duration: '短篇', rules: [], minAi: 0, maxAi: 0 }))
   api.getAdventure.mockResolvedValue(response(makeMatch())); api.getAdventureUpdates.mockResolvedValue(response(makeMatch()))
   api.getAdventureContent.mockResolvedValue(response({ items: [], nextSeq: -1, hasMore: false }))
   api.actAdventure.mockResolvedValue(response(makeMatch({ version: 1 }))); api.abandonAdventure.mockResolvedValue(response(makeMatch({ version: 1, status: 'ABANDONED', phase: 'FINISHED' })))

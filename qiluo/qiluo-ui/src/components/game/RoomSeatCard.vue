@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { computed } from 'vue'
 import PlayerAvatar from './PlayerAvatar.vue'
+import ChibiAvatar from './chibi/ChibiAvatar.vue'
 import type { RoomMember } from '@/types/lobby'
 
 /** 房间座位卡：座位号 1 基（RoomMember.seat），空位只展示等待或 AI 补位。 */
@@ -34,7 +35,8 @@ const readyLabel = computed(() => {
       <span class="ql-room-seat__no mono" aria-hidden="true">{{ seat }}</span>
     </template>
     <template v-else>
-      <span class="ql-room-seat__empty" aria-hidden="true">+</span>
+      <chibi-avatar v-if="aiFill" class="ql-room-seat__chibi" theme="lagoon" :interactive="false" motion="calm" label="AI 补位" />
+      <span v-else class="ql-room-seat__empty" aria-hidden="true">+</span>
       <div class="ql-room-seat__body">
         <strong>{{ aiFill ? 'AI 补位' : '等待玩家' }}</strong>
         <p class="ql-muted">{{ aiFill ? '开局时由本地策略补齐，不消耗额度' : '把房间号发给朋友，或等别人加入' }}</p>
@@ -55,4 +57,5 @@ const readyLabel = computed(() => {
 .ql-room-seat__ready.ready { color: color-mix(in srgb, var(--ql-success) 72%, var(--ql-text)); font-weight: 600; }
 .ql-room-seat__no { position: absolute; top: 8px; right: 10px; color: var(--ql-text-secondary); font-size: 10px; }
 .ql-room-seat__empty { display: grid; place-items: center; width: 44px; height: 44px; flex: 0 0 44px; border: 1px dashed var(--ql-border); border-radius: 50%; color: var(--ql-text-secondary); font-size: 20px; }
+.ql-room-seat__chibi { --chibi-size: 38px; }
 </style>

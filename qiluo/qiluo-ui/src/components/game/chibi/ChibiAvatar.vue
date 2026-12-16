@@ -1,126 +1,319 @@
 <script setup lang="ts">
-// Q 版头像：纯展示组件，只按 variant 取主题并绘制 SVG，不访问接口、不持有对局状态。
-import { computed } from 'vue'
-import { chibiThemeStyle, isChibiMood, resolveChibiTheme, type ChibiMood } from './chibiThemes'
+import { computed, onActivated, onBeforeUnmount, onDeactivated, ref, watch } from 'vue'
+import { getActivePinia } from 'pinia'
+import { useSettingsStore } from '@/stores/settings'
+import {
+  chibiThemeVars,
+  pickChibiQuip,
+  resolveChibiTheme,
+  type ChibiMood,
+  type ChibiTheme,
+} from './chibiThemes'
 import './ChibiAvatar.scss'
 
 const props = withDefaults(defineProps<{
-  variant: string
-  size?: number
+  theme?: ChibiTheme | string
   mood?: ChibiMood
+  thinking?: boolean
+  interactive?: boolean
   reducedMotion?: boolean
-}>(), { size: 48, mood: 'idle', reducedMotion: false })
-
-const theme = computed(() => resolveChibiTheme(props.variant))
-const mood = computed<ChibiMood>(() => (isChibiMood(props.mood) ? props.mood : 'idle'))
-const animated = computed(() => !props.reducedMotion)
-const rootClass = computed(() => [
-  `ql-chibi--${theme.value.variant}`,
-  `ql-chibi--${mood.value}`,
-  { 'is-animated': animated.value, 'is-reduced': !animated.value },
-])
-const rootStyle = computed(() => chibiThemeStyle(theme.value))
-
-const HAIR_PATHS = {
-  bob: 'M16.6 31C16.6 21.5 23 15.5 32 15.5C41 15.5 47.4 21.5 47.4 31C45 25.5 39 22.5 32 22.5C25 22.5 19 25.5 16.6 31Z',
-  tuft: 'M16.6 31C16.4 23 20.5 17.5 27 15.8L29 9.5L32.5 15L36 8.8L38.5 15.6C44 17.6 47.6 23.4 47.4 31C45 25.5 39 22.5 32 22.5C25 22.5 19 25.5 16.6 31Z',
-  long: 'M16.6 31C16.6 21.5 23 15.5 32 15.5C41 15.5 47.4 21.5 47.4 31C45 25.5 39 22.5 32 22.5C25 22.5 19 25.5 16.6 31Z',
-} as const
-const LOCK_PATHS = [
-  'M16.6 30C15.2 36 16 42 19.5 46.5C20.4 41 20.6 36 21.6 31.5Z',
-  'M47.4 30C48.8 36 48 42 44.5 46.5C43.6 41 43.4 36 42.4 31.5Z',
-] as const
-
-const hairPath = computed(() => HAIR_PATHS[theme.value.shape.hair])
-const headTransform = computed(() => `rotate(${theme.value.shape.headTilt} 32 46)`)
-const eyeShift = computed(() => (mood.value === 'think' ? 'translate(1.4 -1.6)' : undefined))
-const mouthPath = computed(() => {
-  if (mood.value === 'think') return 'M29 38.4H35'
-  if (mood.value === 'win') return 'M27.6 36.6Q32 43.2 36.4 36.6Z'
-  if (mood.value === 'lose') return 'M28.6 39.6Q32 36.6 35.4 39.6'
-  return `M28.6 37.6Q32 ${(37.6 + 2.8 * theme.value.shape.smile).toFixed(2)} 35.4 37.6`
+  motion?: 'full' | 'calm'
+  label?: string
+}>(), {
+  theme: 'ocean',
+  mood: 'idle',
+  thinking: false,
+  interactive: true,
+  reducedMotion: false,
+  motion: 'full',
+  label: '戳一戳鲸鱼女仆',
 })
+
+const emit = defineEmits<{ poke: [value: { theme: ChibiTheme; mood: ChibiMood }] }>()
+
+type ChibiAction = 'cheer' | 'wave' | 'hop' | 'spin' | 'nod' | 'heart' | 'stretch'
+const IDLE_ACTIONS: readonly ChibiAction[] = ['wave', 'hop', 'nod', 'heart', 'stretch', 'spin']
+const POKE_ACTIONS: readonly ChibiAction[] = ['cheer', 'wave', 'hop', 'heart', 'stretch', 'spin']
+const ACTION_MS: Record<ChibiAction, number> = {
+  cheer: 900,
+  wave: 1400,
+  hop: 900,
+  spin: 900,
+  nod: 1100,
+  heart: 1300,
+  stretch: 1200,
+}
+
+const settingsStore = getActivePinia() ? useSettingsStore() : undefined
+const enabled = computed(() => settingsStore?.virtualAvatars ?? true)
+const resolvedTheme = computed(() => resolveChibiTheme(props.theme))
+const assetBase = `${import.meta.env.BASE_URL.replace(/\/$/, '')}/chibi`
+const layerSrc = (layer: string) => `${assetBase}/${resolvedTheme.value}/${layer}.svg`
+const motionSeed = Math.random()
+const themeStyle = computed(() => ({
+  ...chibiThemeVars(resolvedTheme.value),
+  '--chibi-blink-delay': `${(-motionSeed * 6.6).toFixed(2)}s`,
+  '--chibi-hair-delay': `${(-motionSeed * 5.8).toFixed(2)}s`,
+  '--chibi-arm-delay': `${(-motionSeed * 6.2).toFixed(2)}s`,
+  '--chibi-head-delay': `${(-motionSeed * 6.2).toFixed(2)}s`,
+}))
+const poked = ref(false)
+const bubble = ref('')
+const idleAction = ref<ChibiAction>()
+const pokeAction = ref<ChibiAction>()
+const rootEl = ref<HTMLElement>()
+let bubbleTimer: ReturnType<typeof setTimeout> | undefined
+let idleTimer: ReturnType<typeof setTimeout> | undefined
+let idleActionTimer: ReturnType<typeof setTimeout> | undefined
+let pokeActionTimer: ReturnType<typeof setTimeout> | undefined
+const displayMood = computed<ChibiMood>(() => poked.value ? 'cheer' : props.mood)
+const activeAction = computed(() => pokeAction.value ?? idleAction.value)
+const rootClass = computed(() => {
+  const classes: (string | Record<string, boolean>)[] = [
+    `ql-chibi--${resolvedTheme.value}`,
+    `ql-chibi--${displayMood.value}`,
+    {
+      'ql-chibi--calm': props.motion === 'calm',
+      'is-poking': poked.value,
+      'is-thinking': props.thinking && displayMood.value === 'focus',
+      'is-reduced': props.reducedMotion,
+    },
+  ]
+  if (activeAction.value) classes.push(`is-action-${activeAction.value}`)
+  return classes
+})
+
+function canIdle() {
+  return enabled.value && !props.reducedMotion && props.motion !== 'calm' && !poked.value && displayMood.value === 'idle'
+}
+
+function pickAction(list: readonly ChibiAction[]): ChibiAction {
+  return list[Math.floor(Math.random() * list.length)] ?? 'wave'
+}
+
+function clearTimer() {
+  if (bubbleTimer) {
+    clearTimeout(bubbleTimer)
+    bubbleTimer = undefined
+  }
+}
+
+function clearIdleTimer() {
+  if (idleTimer) {
+    clearTimeout(idleTimer)
+    idleTimer = undefined
+  }
+}
+
+function clearIdleAction() {
+  clearIdleTimer()
+  if (idleActionTimer) {
+    clearTimeout(idleActionTimer)
+    idleActionTimer = undefined
+  }
+  idleAction.value = undefined
+}
+
+function clearPokeAction() {
+  if (pokeActionTimer) {
+    clearTimeout(pokeActionTimer)
+    pokeActionTimer = undefined
+  }
+  pokeAction.value = undefined
+}
+
+function clearActions() {
+  clearIdleAction()
+  clearPokeAction()
+}
+
+function scheduleIdle() {
+  clearIdleTimer()
+  if (!canIdle()) return
+  idleTimer = setTimeout(() => {
+    idleTimer = undefined
+    if (!canIdle()) return
+    const action = pickAction(IDLE_ACTIONS)
+    idleAction.value = action
+    idleActionTimer = setTimeout(() => {
+      idleAction.value = undefined
+      idleActionTimer = undefined
+      scheduleIdle()
+    }, ACTION_MS[action])
+  }, 4200 + Math.random() * 5200)
+}
+
+function triggerPokeAction() {
+  clearPokeAction()
+  if (!enabled.value || props.reducedMotion || props.motion === 'calm') return
+  const action = pickAction(POKE_ACTIONS)
+  pokeAction.value = action
+  pokeActionTimer = setTimeout(() => {
+    pokeAction.value = undefined
+    pokeActionTimer = undefined
+  }, ACTION_MS[action])
+}
+
+function resetLook() {
+  rootEl.value?.style.setProperty('--look-x', '0')
+  rootEl.value?.style.setProperty('--look-y', '0')
+}
+
+function resetState() {
+  clearTimer()
+  poked.value = false
+  bubble.value = ''
+  resetLook()
+  clearActions()
+}
+
+function track(event: Event) {
+  if (!props.interactive || props.reducedMotion || props.motion === 'calm') return
+  const pointer = event as PointerEvent
+  if (pointer.pointerType !== 'mouse') return
+  const element = event.currentTarget as HTMLElement
+  const rect = element.getBoundingClientRect()
+  if (!rect.width || !rect.height) return
+  const x = Math.max(-1, Math.min(1, ((pointer.clientX - rect.left) / rect.width - 0.5) * 2))
+  const y = Math.max(-1, Math.min(1, ((pointer.clientY - rect.top) / rect.height - 0.5) * 2))
+  rootEl.value?.style.setProperty('--look-x', x.toFixed(3))
+  rootEl.value?.style.setProperty('--look-y', y.toFixed(3))
+}
+
+function poke() {
+  if (!props.interactive || !enabled.value) return
+  clearTimer()
+  clearIdleAction()
+  poked.value = true
+  bubble.value = pickChibiQuip(resolvedTheme.value)
+  triggerPokeAction()
+  emit('poke', { theme: resolvedTheme.value, mood: displayMood.value })
+  bubbleTimer = setTimeout(() => {
+    poked.value = false
+    bubble.value = ''
+    bubbleTimer = undefined
+  }, 1900)
+}
+
+watch(
+  () => [enabled.value, props.reducedMotion, props.motion, poked.value, displayMood.value] as const,
+  () => {
+    if (!enabled.value) {
+      resetState()
+      return
+    }
+    if (props.reducedMotion || props.motion === 'calm') clearPokeAction()
+    if (!canIdle()) {
+      clearIdleAction()
+      return
+    }
+    scheduleIdle()
+  },
+  { immediate: true },
+)
+watch(() => props.theme, () => { resetState(); scheduleIdle() })
+watch(() => props.reducedMotion, (value) => { if (value) resetLook() })
+onActivated(scheduleIdle)
+onDeactivated(resetState)
+onBeforeUnmount(resetState)
 </script>
 
 <template>
-  <svg
+  <span
+    v-if="enabled"
+    ref="rootEl"
     class="ql-chibi"
     :class="rootClass"
-    :style="rootStyle"
-    :width="size"
-    :height="size"
-    viewBox="0 0 64 64"
-    fill="none"
-    focusable="false"
-    aria-hidden="true"
-    :data-variant="theme.variant"
-    :data-mood="mood"
+    :style="themeStyle"
+    :data-theme="resolvedTheme"
+    :data-mood="displayMood"
+    :data-action="activeAction || undefined"
+    :aria-hidden="interactive ? undefined : 'true'"
   >
-    <rect class="ql-chibi__card" x="1" y="1" width="62" height="62" rx="12" />
-    <g :class="{ 'ql-chibi__breathe': animated }">
-      <path class="ql-chibi__body" d="M13.5 63C13.5 51.5 21 45.5 32 45.5C43 45.5 50.5 51.5 50.5 63Z" />
-      <path class="ql-chibi__collar" d="M25.5 47.4C28 50.6 36 50.6 38.5 47.4L36.2 52.6H27.8Z" />
-      <g :transform="headTransform">
-        <g :class="{ 'ql-chibi__sway': animated }">
-          <circle class="ql-chibi__face" cx="32" cy="31" r="15" />
-          <template v-if="theme.shape.hair === 'long'">
-            <path v-for="lock in LOCK_PATHS" :key="lock" class="ql-chibi__lock" :d="lock" />
-          </template>
-          <path class="ql-chibi__hair" :d="hairPath" />
-          <ellipse class="ql-chibi__shine" cx="27" cy="18.8" rx="3.4" ry="1.1" />
-          <g :class="{ 'ql-chibi__blink': animated }">
-            <template v-if="mood === 'win'">
-              <path class="ql-chibi__eye-line" d="M23 33Q25.6 29 28.2 33" />
-              <path class="ql-chibi__eye-line" d="M35.8 33Q38.4 29 41 33" />
-            </template>
-            <template v-else-if="mood === 'lose'">
-              <path class="ql-chibi__eye-line" d="M22.8 30.6L28.2 32.8" />
-              <path class="ql-chibi__eye-line" d="M41.2 30.6L35.8 32.8" />
-            </template>
-            <g v-else :transform="eyeShift">
-              <template v-if="theme.shape.eye === 'spark'">
-                <path class="ql-chibi__eye-line" d="M23 29.5L27 32.5L23 35.5" />
-                <path class="ql-chibi__eye-line" d="M41 29.5L37 32.5L41 35.5" />
-              </template>
-              <template v-else-if="theme.shape.eye === 'calm'">
-                <ellipse class="ql-chibi__eye" cx="25.6" cy="32.8" rx="2.2" ry="1.7" />
-                <ellipse class="ql-chibi__eye" cx="38.4" cy="32.8" rx="2.2" ry="1.7" />
-                <path class="ql-chibi__eye-line" d="M23.2 30.6H28" />
-                <path class="ql-chibi__eye-line" d="M36 30.6H40.8" />
-              </template>
-              <template v-else>
-                <ellipse class="ql-chibi__eye" cx="25.6" cy="32" rx="2.2" ry="3" />
-                <ellipse class="ql-chibi__eye" cx="38.4" cy="32" rx="2.2" ry="3" />
-              </template>
+    <component
+      :is="interactive ? 'button' : 'span'"
+      class="ql-chibi__hit"
+      :class="{ 'ql-chibi__hit--static': !interactive }"
+      :type="interactive ? 'button' : undefined"
+      :aria-label="interactive ? label : undefined"
+      @click="poke"
+      @pointermove="track"
+      @pointerleave="resetLook"
+      @blur="resetLook"
+    >
+      <span class="ql-chibi__art">
+        <span class="ql-chibi__breathe">
+          <span class="ql-chibi__layer ql-chibi__hair ql-chibi__hair--left" data-layer="hair-left">
+            <img :src="layerSrc('hair-left')" alt="" draggable="false" decoding="async" />
+          </span>
+          <span class="ql-chibi__layer ql-chibi__hair ql-chibi__hair--right" data-layer="hair-right">
+            <img :src="layerSrc('hair-right')" alt="" draggable="false" decoding="async" />
+          </span>
+          <span class="ql-chibi__layer ql-chibi__body" data-layer="body">
+            <img :src="layerSrc('body')" alt="" draggable="false" decoding="async" />
+          </span>
+          <span class="ql-chibi__layer ql-chibi__arm ql-chibi__arm--left" data-layer="arm-left">
+            <img :src="layerSrc('arm-left')" alt="" draggable="false" decoding="async" />
+          </span>
+          <span class="ql-chibi__layer ql-chibi__arm ql-chibi__arm--right" data-layer="arm-right">
+            <img :src="layerSrc('arm-right')" alt="" draggable="false" decoding="async" />
+          </span>
+          <span class="ql-chibi__gaze">
+            <span class="ql-chibi__head">
+              <span class="ql-chibi__layer ql-chibi__head-base" data-layer="head">
+                <img :src="layerSrc('head')" alt="" draggable="false" decoding="async" />
+              </span>
+              <span class="ql-chibi__layer ql-chibi__eye ql-chibi__eye--left" data-layer="eye-left">
+                <img :src="layerSrc('eye-left')" alt="" draggable="false" decoding="async" />
+              </span>
+              <span class="ql-chibi__layer ql-chibi__eye ql-chibi__eye--right" data-layer="eye-right">
+                <img :src="layerSrc('eye-right')" alt="" draggable="false" decoding="async" />
+              </span>
+              <span class="ql-chibi__layer ql-chibi__mouth" data-layer="mouth">
+                <img :src="layerSrc('mouth')" alt="" draggable="false" decoding="async" />
+              </span>
+              <svg v-if="displayMood === 'sad'" class="ql-chibi__face-fx" viewBox="112 93 390.5 603.5" aria-hidden="true">
+                <path class="ql-chibi__tear" d="M349 337C349 337 356 349 356 355C356 360 353 363 349.5 363C346 363 343 360 343 355C343 349 349 337 349 337Z" fill="var(--chibi-accent)" stroke="var(--chibi-deep)" stroke-width="1.1" />
+              </svg>
+            </span>
+          </span>
+          <svg v-if="displayMood === 'cheer' || displayMood === 'winner'" class="ql-chibi__sparkles" viewBox="112 93 390.5 603.5" aria-hidden="true">
+            <g class="ql-chibi__star ql-chibi__star--1"><path d="M134 120l4 11 11 4-11 4-4 11-4-11-11-4 11-4Z" fill="var(--chibi-accent)" /></g>
+            <g class="ql-chibi__star ql-chibi__star--2"><path d="M468 144l3 8 8 3-8 3-3 8-3-8-8-3 8-3Z" fill="var(--chibi-accent)" /></g>
+            <g class="ql-chibi__star ql-chibi__star--3"><path d="M455 620l3.5 9 9 3.5-9 3.5-3.5 9-3.5-9-9-3.5 9-3.5Z" fill="var(--chibi-accent)" /></g>
+            <g class="ql-chibi__star ql-chibi__star--4"><path d="M118 520l2.8 7 7 2.8-7 2.8-2.8 7-2.8-7-7-2.8 7-2.8Z" fill="var(--chibi-accent)" /></g>
+          </svg>
+          <svg v-if="activeAction === 'heart'" class="ql-chibi__action-fx" viewBox="112 93 390.5 603.5" aria-hidden="true">
+            <path class="ql-chibi__action-heart" d="M438 168C438 150 456 146 466 160C476 146 494 150 494 168C494 188 466 208 466 208C466 208 438 188 438 168Z" fill="#FF8FA3" stroke="var(--chibi-deep)" stroke-width="2" />
+            <path class="ql-chibi__action-heart-glint" d="M450 161C454 155 461 155 464 161" fill="none" stroke="#FFF" stroke-width="3" stroke-linecap="round" opacity=".85" />
+          </svg>
+          <svg v-else-if="activeAction === 'wave'" class="ql-chibi__action-fx" viewBox="112 93 390.5 603.5" aria-hidden="true">
+            <g class="ql-chibi__action-wave" fill="none" stroke="var(--chibi-accent)" stroke-width="4" stroke-linecap="round">
+              <path d="M402 430C420 420 432 430 436 448" />
+              <path d="M414 410C434 402 448 412 452 430" />
+              <path d="M426 390C444 384 458 394 462 410" />
             </g>
-          </g>
-          <ellipse class="ql-chibi__cheek" cx="21.6" cy="36.6" rx="2.6" ry="1.6" />
-          <ellipse class="ql-chibi__cheek" cx="42.4" cy="36.6" rx="2.6" ry="1.6" />
-          <path class="ql-chibi__mouth" :class="{ 'ql-chibi__mouth--open': mood === 'win' }" :d="mouthPath" />
-          <g v-if="theme.shape.crest === 'antenna'">
-            <path class="ql-chibi__crest-line" d="M32 15.4V9.8" />
-            <circle class="ql-chibi__crest-dot" cx="32" cy="7.6" r="2.2" />
-          </g>
-          <path v-else-if="theme.shape.crest === 'bolt'" class="ql-chibi__crest" d="M34.6 4.4L27.6 11.6H31.4L29.6 17.2L37 9.6H32.8Z" />
-          <ellipse v-else class="ql-chibi__crest-line" cx="32" cy="10.4" rx="8.6" ry="2.6" />
-        </g>
-      </g>
-    </g>
-    <g v-if="mood === 'win'" :class="{ 'ql-chibi__twinkle': animated }">
-      <path class="ql-chibi__star" d="M10 8l1.6 4.4 4.4 1.6-4.4 1.6L10 20l-1.6-4.4L4 14l4.4-1.6Z" />
-      <path class="ql-chibi__star" d="M54 12.5l1.3 3.6 3.6 1.3-3.6 1.3-1.3 3.6-1.3-3.6-3.6-1.3 3.6-1.3Z" />
-      <path class="ql-chibi__star" d="M52 45l1.2 3.2 3.2 1.2-3.2 1.2-1.2 3.2-1.2-3.2-3.2-1.2 3.2-1.2Z" />
-    </g>
-    <g v-else-if="mood === 'think'" :class="{ 'ql-chibi__think': animated }">
-      <circle class="ql-chibi__dot" cx="47" cy="17" r="1.6" />
-      <circle class="ql-chibi__dot" cx="51.6" cy="12.6" r="2.2" />
-      <circle class="ql-chibi__dot" cx="57" cy="7.6" r="2.8" />
-    </g>
-    <path
-      v-else-if="mood === 'lose'"
-      class="ql-chibi__tear-drop"
-      :class="{ 'ql-chibi__tear': animated }"
-      d="M41.2 35.4C41.2 35.4 43.4 38.2 43.4 39.8C43.4 41.2 42.4 42.2 41.2 42.2C40 42.2 39 41.2 39 39.8C39 38.2 41.2 35.4 41.2 35.4Z"
-    />
-  </svg>
+          </svg>
+          <svg v-else-if="activeAction === 'hop'" class="ql-chibi__action-fx" viewBox="112 93 390.5 603.5" aria-hidden="true">
+            <g class="ql-chibi__action-dust" fill="var(--chibi-light)">
+              <ellipse cx="230" cy="686" rx="18" ry="7" />
+              <ellipse cx="360" cy="686" rx="16" ry="6" />
+              <ellipse cx="290" cy="698" rx="12" ry="5" />
+            </g>
+          </svg>
+          <svg v-else-if="activeAction === 'spin'" class="ql-chibi__action-fx" viewBox="112 93 390.5 603.5" aria-hidden="true">
+            <g class="ql-chibi__action-spin-star" fill="var(--chibi-accent)">
+              <path d="M134 216l4 11 11 4-11 4-4 11-4-11-11-4 11-4Z" />
+              <path d="M470 300l3 8 8 3-8 3-3 8-3-8-8-3 8-3Z" />
+              <path d="M448 620l3.5 9 9 3.5-9 3.5-3.5 9-3.5-9-9-3.5 9-3.5Z" />
+            </g>
+          </svg>
+        </span>
+      </span>
+    </component>
+    <span v-if="thinking && displayMood === 'focus'" class="ql-chibi__thought" aria-hidden="true">
+      <i></i><i></i><i></i>
+    </span>
+    <span v-if="bubble" class="ql-chibi__bubble" role="status">{{ bubble }}</span>
+  </span>
 </template>

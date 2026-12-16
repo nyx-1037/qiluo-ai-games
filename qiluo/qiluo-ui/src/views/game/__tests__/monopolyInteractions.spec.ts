@@ -3,6 +3,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest'
 import { mount } from '@vue/test-utils'
 import MonopolyBoard from '@/components/game/MonopolyBoard.vue'
 import MonopolyTrade from '@/components/game/MonopolyTrade.vue'
+import { MOTION } from '@/components/game/monopolyMotion'
 import type { GameSeat, GameState, MonopolyTile, MonopolyTradeInput, MonopolyView } from '@/types/game'
 
 /** 仅构造冻结契约的公开快照，不引入 mock 引擎、随机结果或网络请求。金额统一为 cent。 */
@@ -71,6 +72,7 @@ afterEach(() => {
 describe('大富翁地契浏览与购买意图', () => {
   it('路线、40 格地图、地契列表和对手资产均可选择同一详情，不提交操作', async () => {
     const wrapper = mountBoard()
+    await wrapper.get('[data-view="route"]').trigger('click')
     await wrapper.get('[data-tile="1"]').trigger('click')
     expect(wrapper.get('[aria-label="所选地契详情"] h3').text()).toBe('海湾街1')
     await selectTile(wrapper, 3)
@@ -416,7 +418,14 @@ describe('只读、busy 与其他不可操作状态', () => {
 describe('monopoly.effects 只播放确认结果，不驱动游戏', () => {
   /** 效果中骰子、位置来自测试快照，组件只能强调结果而不能再提交掷骰。 */
   function rolledView() {
-    const view = makeView({ dice: [2, 3], effects: [{ kind: 'ROLL', text: '已确认前进五格', seat: 0, from: 0, to: 5, dice: [2, 3] }], actions: [{ type: 'FINISH_MANAGEMENT' }] })
+    const view = makeView({
+      dice: [2, 3],
+      effects: [
+        { kind: 'DICE', text: '掷出双骰', seat: 0, dice: [2, 3] },
+        { kind: 'MOVE', text: '移动到落点', seat: 0, from: 0, to: 5 },
+      ],
+      actions: [{ type: 'FINISH_MANAGEMENT' }],
+    })
     view.players[0]!.position = 5
     return view
   }
@@ -429,15 +438,16 @@ describe('monopoly.effects 只播放确认结果，不驱动游戏', () => {
     expect(wrapper.emitted('action')).toEqual([[{ type: 'ESTATE_ROLL' }]])
     const rolled = rolledView()
     await wrapper.setProps({ state: makeState(rolled) })
-    expect(wrapper.findAll('.ql-dice3d__die')).toHaveLength(2)
-    expect(wrapper.get('.ql-dice3d').attributes('data-rolling')).toBe('on')
+    expect(wrapper.findAll('.mn-dice-confirmed')).toHaveLength(2)
     expect(wrapper.get('.mn-token.mn-confirmed').attributes('data-seat')).toBe('0')
+    expect(wrapper.get('.mn-token[data-seat="0"]').classes()).toContain('is-away')
+    expect(wrapper.find('.mn-walker').exists()).toBe(true)
     expect(wrapper.get('[aria-label="服务端已确认骰子"]').text()).toContain('2 + 3')
     expect(vi.getTimerCount()).toBe(1)
     // CSS 事件和时钟只能结束强调，不应产生新的命令。
-    await wrapper.get('.ql-dice3d').trigger('animationend')
-    await vi.advanceTimersByTimeAsync(650)
-    expect(wrapper.get('.ql-dice3d').attributes('data-rolling')).toBe('off')
+    await wrapper.get('.mn-dice-confirmed').trigger('animationend')
+    await vi.advanceTimersByTimeAsync(2400)
+    expect(wrapper.find('.mn-dice-confirmed').exists()).toBe(false)
     expect(vi.getTimerCount()).toBe(0)
     await wrapper.setProps({ state: makeState(structuredClone(rolled)) })
     await wrapper.setProps({ state: makeState({ ...rolled, actions: [] }) })
@@ -455,7 +465,9 @@ describe('monopoly.effects 只播放确认结果，不驱动游戏', () => {
     })
     if (scenario !== 'initial') await wrapper.setProps({ state: makeState(rolledView()) })
     expect(wrapper.get('[aria-label="服务端已确认骰子"]').text()).toContain('2 + 3')
-    expect(wrapper.get('.ql-dice3d').attributes('data-rolling')).toBe('off')
+    expect(wrapper.find('.mn-dice-confirmed').exists()).toBe(false)
+    expect(wrapper.find('.mn-walker').exists()).toBe(false)
+    expect(wrapper.find('.mn-token.is-away').exists()).toBe(false)
     expect(vi.getTimerCount()).toBe(0)
     expect(wrapper.emitted('action')).toBeUndefined()
   })
@@ -465,9 +477,12 @@ describe('monopoly.effects 只播放确认结果，不驱动游戏', () => {
     vi.spyOn(document, 'hidden', 'get').mockReturnValue(false)
     const wrapper = mountBoard()
     await wrapper.setProps({ state: makeState(rolledView()) })
+    expect(wrapper.find('.mn-walker').exists()).toBe(true)
     expect(vi.getTimerCount()).toBe(1)
     await wrapper.setProps({ reducedMotion: true })
-    expect(wrapper.get('.ql-dice3d').attributes('data-rolling')).toBe('off')
+    expect(wrapper.find('.mn-dice-confirmed').exists()).toBe(false)
+    expect(wrapper.find('.mn-walker').exists()).toBe(false)
+    expect(wrapper.find('.mn-token.is-away').exists()).toBe(false)
     expect(vi.getTimerCount()).toBe(0)
     await wrapper.setProps({ reducedMotion: false })
     const next = rolledView()
@@ -476,5 +491,146 @@ describe('monopoly.effects 只播放确认结果，不驱动游戏', () => {
     expect(vi.getTimerCount()).toBe(1)
     // afterEach 的真实卸载负责断言该定时器被清理，而不是测试主动 clearAllTimers。
     expect(wrapper.emitted('action')).toBeUndefined()
+  })
+})
+
+describe('大富翁玩家卡席位形象与棋子', () => {
+  it('席位卡保留 Q 版形象并额外标注同色圆棋', () => {
+    const wrapper = mountBoard()
+    const avatars = wrapper.findAll('.mn-player .ql-chibi')
+    expect(avatars).toHaveLength(3)
+    expect(avatars[0]!.attributes('data-theme')).toBe('ocean')
+    expect(new Set(avatars.map((item) => item.attributes('data-theme'))).size).toBe(3)
+    expect(wrapper.findAll('.mn-player .ql-chibi button')).toHaveLength(0)
+    const chips = wrapper.findAll('.mn-player .mn-piece')
+    expect(chips).toHaveLength(3)
+    expect(chips.map((chip) => chip.attributes('data-seat'))).toEqual(['0', '1', '2'])
+  })
+
+  it('棋盘同格玩家渲染席位色圆棋与悬浮名字，不嵌套按钮', () => {
+    const wrapper = mountBoard()
+    const tokens = wrapper.findAll('.mn-token')
+    expect(tokens).toHaveLength(3)
+    expect(tokens[0]!.find('.mn-piece').exists()).toBe(true)
+    expect(tokens[0]!.find('.ql-chibi').exists()).toBe(false)
+    expect(tokens.map((token) => token.find('.mn-piece').attributes('data-seat'))).toEqual(['0', '1', '2'])
+    expect(tokens[0]!.get('.mn-token-name').text()).toBe('玩家1')
+    expect(tokens[1]!.get('.mn-token-name').text()).toBe('玩家2')
+    expect(wrapper.findAll('.mn-token button')).toHaveLength(0)
+  })
+})
+
+describe('大富翁棋盘装饰与移动动画', () => {
+  function movingView() {
+    const view = makeView({ effects: [{ kind: 'MOVE', text: '移动到落点', seat: 0, from: 0, to: 5 }] })
+    view.players[0]!.position = 5
+    return view
+  }
+
+  it('左右边格保留 3D 装饰，公用事业与前往监狱使用差异化模型', () => {
+    const wrapper = mountBoard()
+    expect(wrapper.get('.mn-tile[data-tile-id="11"] .mn-tile-art .ql-monopoly-icon').exists()).toBe(true)
+    const view = makeView()
+    Object.assign(view.tiles[12]!, { kind: 'UTILITY', name: '电力', price: 15000, mortgage: 7500, rents: [400, 1000] })
+    Object.assign(view.tiles[28]!, { kind: 'UTILITY', name: '供水', price: 15000, mortgage: 7500, rents: [400, 1000] })
+    Object.assign(view.tiles[30]!, { kind: 'GO_TO_JAIL', name: '前往监狱' })
+    const decorated = mountBoard(view)
+    expect(decorated.get('.mn-tile[data-tile-id="12"] .ql-monopoly-icon').attributes('data-kind')).toBe('electric')
+    expect(decorated.get('.mn-tile[data-tile-id="28"] .ql-monopoly-icon').attributes('data-kind')).toBe('water')
+    expect(decorated.get('.mn-tile[data-tile-id="30"] .ql-monopoly-icon').attributes('data-kind')).toBe('gojail')
+  })
+
+  it('确认移动后逐格播放，落点装饰弹跳结束恢复最终态', async () => {
+    vi.useFakeTimers()
+    vi.spyOn(document, 'hidden', 'get').mockReturnValue(false)
+    const wrapper = mountBoard()
+    await wrapper.setProps({ state: makeState(movingView()) })
+    expect(wrapper.find('.mn-walker').exists()).toBe(true)
+    expect(wrapper.get('.mn-token[data-seat="0"]').classes()).toContain('is-away')
+    expect(vi.getTimerCount()).toBe(1)
+    await vi.advanceTimersByTimeAsync(MOTION.revealAi + 5 * MOTION.stepMax + 50)
+    expect(wrapper.find('.mn-walker').exists()).toBe(false)
+    expect(wrapper.find('.mn-token.is-away').exists()).toBe(false)
+    expect(wrapper.get('.mn-tile.is-landing').attributes('data-tile-id')).toBe('5')
+    expect(vi.getTimerCount()).toBe(1)
+    await vi.advanceTimersByTimeAsync(MOTION.landing + 50)
+    expect(wrapper.find('.mn-tile.is-landing').exists()).toBe(false)
+    expect(vi.getTimerCount()).toBe(0)
+  })
+
+  it('减少动画时不创建 walker、不隐藏棋子', async () => {
+    vi.useFakeTimers()
+    vi.spyOn(document, 'hidden', 'get').mockReturnValue(false)
+    const wrapper = mountBoard(makeView(), 'MANAGEMENT', { reducedMotion: true })
+    await wrapper.setProps({ state: makeState(movingView()) })
+    expect(wrapper.find('.mn-walker').exists()).toBe(false)
+    expect(wrapper.find('.mn-token.is-away').exists()).toBe(false)
+    expect(vi.getTimerCount()).toBe(0)
+  })
+
+  it('人类掷骰确认后自动关闭弹窗，动画结束才打开购买决策', async () => {
+    vi.useFakeTimers()
+    vi.spyOn(document, 'hidden', 'get').mockReturnValue(false)
+    const wrapper = mountBoard(makeView({ actions: [{ type: 'ESTATE_ROLL' }] }), 'ROLL')
+    await wrapper.get(actionButton('ESTATE_ROLL')).trigger('click')
+    expect(wrapper.find('.mn-dice-focus').exists()).toBe(true)
+    const rolled = makeView({
+      dice: [2, 3],
+      purchaseTile: 5,
+      actions: [{ type: 'BUY_PROPERTY' }, { type: 'DECLINE_PURCHASE' }],
+      effects: [
+        { kind: 'DICE', text: '掷出双骰', seat: 0, dice: [2, 3] },
+        { kind: 'MOVE', text: '移动到落点', seat: 0, from: 0, to: 5 },
+      ],
+    })
+    rolled.players[0]!.position = 5
+    await wrapper.setProps({ state: makeState(rolled, 'PURCHASE'), busy: false })
+    expect(wrapper.find('.mn-dice-focus').exists()).toBe(true)
+    expect(wrapper.find('.mn-walker').exists()).toBe(true)
+    expect(wrapper.find('.mn-decision.is-focus').exists()).toBe(false)
+    expect(vi.getTimerCount()).toBe(1)
+    await vi.advanceTimersByTimeAsync(MOTION.revealHuman + 20)
+    expect(wrapper.find('.mn-dice-focus').exists()).toBe(false)
+    expect(wrapper.find('.mn-decision.is-focus').exists()).toBe(false)
+    await vi.advanceTimersByTimeAsync(5 * MOTION.stepMax + MOTION.landing + 100)
+    expect(wrapper.find('.mn-decision.is-focus').exists()).toBe(true)
+    expect(vi.getTimerCount()).toBe(0)
+  })
+})
+
+describe('桌面决策聚焦与骰子舞台', () => {
+  it('人类阻塞决策自动聚焦，可收起后保留侧栏决策', async () => {
+    const view = makeView({ purchaseTile: 15, actions: [{ type: 'BUY_PROPERTY' }, { type: 'DECLINE_PURCHASE' }] })
+    const wrapper = mountBoard(view, 'PURCHASE')
+    expect(wrapper.get('.mn-decision').classes()).toContain('is-focus')
+    expect(wrapper.get('.mn-decision').attributes('role')).toBe('dialog')
+    await wrapper.get('[data-modal-close="decision"]').trigger('click')
+    expect(wrapper.get('.mn-decision').classes()).not.toContain('is-focus')
+    expect(wrapper.get(actionButton('BUY_PROPERTY')).exists()).toBe(true)
+    expect(wrapper.emitted('action')).toBeUndefined()
+  })
+
+  it('本地掷骰只提交一次，并打开 3D 骰子模态', async () => {
+    const wrapper = mountBoard(makeView({ actions: [{ type: 'ESTATE_ROLL' }] }), 'ROLL')
+    await wrapper.get(actionButton('ESTATE_ROLL')).trigger('click')
+    expect(wrapper.emitted('action')).toEqual([[{ type: 'ESTATE_ROLL' }]])
+    expect(wrapper.get('.mn-dice-focus').exists()).toBe(true)
+    expect(wrapper.get('.mn-dice-focus .mn-dice3d').exists()).toBe(true)
+  })
+
+  it('AI 掷骰在棋盘中央显示舞台与行动格高亮，结束后收起', async () => {
+    vi.useFakeTimers()
+    vi.spyOn(document, 'hidden', 'get').mockReturnValue(false)
+    const view = makeView({ dice: [4, 5], effects: [{ kind: 'DICE', text: '掷出双骰', seat: 1, dice: [4, 5] }] })
+    view.players[1]!.position = 5
+    const wrapper = mountBoard()
+    await wrapper.setProps({ state: makeState(view) })
+    expect(wrapper.get('.mn-dice-stage').text()).toContain('4 + 5')
+    expect(wrapper.get('.mn-dice-stage .mn-dice3d').exists()).toBe(true)
+    expect(wrapper.get('.mn-tile.acting').exists()).toBe(true)
+    expect(vi.getTimerCount()).toBe(1)
+    await vi.advanceTimersByTimeAsync(1500)
+    expect(wrapper.find('.mn-dice-stage').exists()).toBe(false)
+    expect(vi.getTimerCount()).toBe(0)
   })
 })

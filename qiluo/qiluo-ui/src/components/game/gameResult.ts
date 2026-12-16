@@ -1,19 +1,42 @@
+import type { GameState } from '@/types/game'
 import type { EndReason, Outcome } from '@/types/lobby'
 import type { GameMatch } from '@/types/game'
+import { seatOutcome } from './chibi/chibiThemes'
 
-/** 结算浮层只解释服务端已确认的结果，不在本地重新判定胜负。 */
-export type ResultOutcome = 'win' | 'loss' | 'draw' | 'abandoned'
+export type ResultOutcome = 'victory' | 'defeat' | 'draw'
 
+export interface ResultSnapshot {
+  id: string
+  status: string
+  finished: boolean
+}
+
+/** 只认同一局从「未结束」到「已结束」的一次转换；已结束存档、放弃与重复结算都不触发。 */
+export function shouldCelebrate(previous: ResultSnapshot | undefined, next: ResultSnapshot): boolean {
+  if (!previous || previous.id !== next.id) return false
+  if (next.status === 'ABANDONED' || previous.status === 'ABANDONED') return false
+  const wasFinished = previous.status !== 'PLAYING' || previous.finished
+  const nowFinished = next.status === 'FINISHED' || next.finished
+  return !wasFinished && nowFinished
+}
+
+export function resultOutcome(state: GameState, humanSeat: number, finished = state.finished): ResultOutcome | null {
+  if (!finished) return null
+  const outcome = seatOutcome({ ...state, finished: true }, humanSeat)
+  return outcome === 'winner' ? 'victory' : outcome === 'loser' ? 'defeat' : outcome === 'draw' ? 'draw' : null
+}
+
+/* ---------- 多人联机结算文案（主项目独有，读取服务端逐席位结果） ---------- */
+
+export type MatchResultOutcome = 'win' | 'loss' | 'draw' | 'abandoned'
 export interface ResultTexts {
   title: string
   detail: string
 }
-
-/** 仅读取结算所需的公开字段，调用方需在 status !== 'PLAYING' 或 state.finished 后再展示。 */
 export type ResultInput = Pick<GameMatch, 'status' | 'result' | 'state' | 'seats' | 'humanSeat'>
   & Partial<Pick<GameMatch, 'myOutcome' | 'endReason'>>
 
-const TITLES: Record<ResultOutcome, string> = {
+const MATCH_TITLES: Record<MatchResultOutcome, string> = {
   win: '胜利',
   loss: '惜败',
   draw: '平局',
@@ -43,7 +66,7 @@ const REASON_DETAILS: Partial<Record<EndReason, string>> = {
   ABANDONED: '对局已放弃，棋盘仍可只读回顾。',
 }
 
-const OUTCOME_TEXT: Record<Outcome, ResultOutcome> = {
+const OUTCOME_TEXT: Record<Outcome, MatchResultOutcome> = {
   WIN: 'win',
   LOSS: 'loss',
   DRAW: 'draw',
@@ -51,7 +74,7 @@ const OUTCOME_TEXT: Record<Outcome, ResultOutcome> = {
 }
 
 /** 放弃优先于胜负；多人局以服务端逐席位结果为准，其余沿用服务端写入的 state.winner。 */
-export function resultOutcome(match: ResultInput): ResultOutcome {
+export function matchResultOutcome(match: ResultInput): MatchResultOutcome {
   if (match.status === 'ABANDONED') return 'abandoned'
   if (match.myOutcome) return OUTCOME_TEXT[match.myOutcome]
   const werewolf = match.state.werewolf
@@ -68,14 +91,14 @@ export function resultOutcome(match: ResultInput): ResultOutcome {
 
 /** 优先展示服务端结算文案，缺省时按结束原因或席位名称补足，不引入额外信息。 */
 export function resultTexts(match: ResultInput): ResultTexts {
-  const outcome = resultOutcome(match)
+  const outcome = matchResultOutcome(match)
   const reason = match.endReason
   // 原因码与主结果互相校验：即使服务端给的是全局原因，也不会把“对手离场”写给离开的一方。
   const reasonApplies = reason !== undefined && (
     reason === 'OPPONENT_LEFT' ? outcome === 'win'
       : reason === 'OFFLINE_LOSS' || reason === 'SELF_LEFT' || reason === 'TIMEOUT_LEFT' ? outcome === 'loss'
         : true)
-  const title = (reasonApplies && reason ? REASON_TITLES[reason] : undefined) || TITLES[outcome]
+  const title = (reasonApplies && reason ? REASON_TITLES[reason] : undefined) || MATCH_TITLES[outcome]
   const result = (match.result ?? '').trim()
   if (result) return { title, detail: result }
   if (reasonApplies && reason && REASON_DETAILS[reason]) return { title, detail: REASON_DETAILS[reason] }

@@ -1,138 +1,163 @@
-// 结算浮层：遮罩不拦截指针，桌面端卡片靠顶不遮挡棋盘操作区，移动端居中。
-.ql-result-overlay {
-  --ql-result-accent: color-mix(in srgb, var(--ql-primary) 80%, var(--ql-text));
-  --ql-result-tint: color-mix(in srgb, var(--ql-primary) 10%, var(--ql-bg));
-  --ql-result-scrim: color-mix(in srgb, var(--ql-bg) 58%, transparent);
+.ql-result-fx {
   position: fixed;
   inset: 0;
-  z-index: 2200;
+  z-index: 2400;
   display: grid;
-  justify-items: center;
-  align-items: center;
-  padding: max(16px, env(safe-area-inset-top)) 16px max(16px, env(safe-area-inset-bottom));
+  place-items: center;
   overflow: hidden;
   pointer-events: none;
-  color: var(--ql-text);
+  user-select: none;
+
+  &::before {
+    content: '';
+    position: absolute;
+    inset: 0;
+  }
 }
-.ql-result-overlay--win {
-  --ql-result-accent: color-mix(in srgb, var(--ql-success) 72%, var(--ql-text));
-  --ql-result-tint: color-mix(in srgb, var(--ql-warning) 16%, var(--ql-bg));
-}
-.ql-result-overlay--loss {
-  --ql-result-accent: color-mix(in srgb, var(--ql-danger) 80%, var(--ql-text));
-  --ql-result-tint: color-mix(in srgb, var(--ql-danger) 10%, var(--ql-bg));
-}
-.ql-result-overlay--draw {
-  --ql-result-accent: color-mix(in srgb, var(--ql-primary) 80%, var(--ql-text));
-  --ql-result-tint: color-mix(in srgb, var(--ql-primary) 10%, var(--ql-bg));
-}
-.ql-result-overlay--abandoned {
-  --ql-result-accent: var(--ql-text-secondary);
-  --ql-result-tint: var(--ql-bg-muted);
-}
-html.dark .ql-result-overlay {
-  --ql-result-scrim: color-mix(in srgb, var(--ql-bg-body) 68%, transparent);
-  --ql-result-tint: color-mix(in srgb, var(--ql-primary) 18%, var(--ql-bg));
-}
-.ql-result-overlay::before {
-  content: '';
-  position: absolute;
-  inset: 0;
-  background: var(--ql-result-scrim);
-  pointer-events: none;
-}
-.ql-result-overlay__fx {
+
+.ql-result-fx__canvas {
   position: absolute;
   inset: 0;
   width: 100%;
   height: 100%;
-  pointer-events: none;
 }
-.ql-result-overlay__card {
+
+.ql-result-fx__copy {
   position: relative;
   display: grid;
-  gap: 12px;
-  width: min(420px, 100%);
-  max-height: calc(100dvh - 32px);
-  padding: 20px;
-  overflow-y: auto;
-  overscroll-behavior: contain;
-  border: 1px solid var(--ql-border);
-  border-top: 3px solid var(--ql-result-accent);
-  border-radius: 8px;
-  background: var(--ql-bg);
+  justify-items: center;
+  gap: 10px;
+  max-width: min(880px, 92vw);
+  padding: 0 20px;
   text-align: center;
-  pointer-events: auto;
-  animation: ql-result-card-in .32s cubic-bezier(.18, .9, .22, 1) both;
+  animation: ql-result-copy-in .5s cubic-bezier(.18, .9, .22, 1) both;
 }
-.ql-result-overlay__eyebrow {
+
+.ql-result-fx__kicker {
+  font: 600 12px/1 'JetBrains Mono', monospace;
+  letter-spacing: .42em;
   color: var(--ql-text-secondary);
-  font: 10px/1.6 'JetBrains Mono', monospace;
-  letter-spacing: 1.6px;
 }
-.ql-result-overlay__title {
+
+.ql-result-fx__title {
   margin: 0;
-  color: var(--ql-result-accent);
-  font-size: clamp(26px, 8vw, 40px);
+  font-size: clamp(46px, 11vw, 128px);
+  font-weight: 800;
+  line-height: 1.04;
+  letter-spacing: .06em;
+  animation: ql-result-pop .56s cubic-bezier(.18, .9, .22, 1) both;
+}
+
+.ql-result-fx__subtitle {
+  display: -webkit-box;
+  max-width: min(640px, 82vw);
+  margin: 0;
+  overflow: hidden;
+  color: var(--ql-text-secondary);
+  font-size: clamp(13px, 2vw, 18px);
+  line-height: 1.5;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 3;
+}
+
+.ql-result-fx__hint {
+  position: absolute;
+  bottom: max(18px, env(safe-area-inset-bottom));
+  font-size: 12px;
+  color: var(--ql-text-secondary);
+  opacity: .72;
+  animation: ql-result-hint 1.2s ease-in-out infinite alternate;
+}
+
+.ql-result-fx--victory::before,
+.ql-result-fx--draw::before {
+  background: radial-gradient(ellipse 54% 44% at 50% 50%, color-mix(in srgb, var(--ql-bg) 84%, transparent) 0%, transparent 72%);
+}
+
+.ql-result-fx--victory .ql-result-fx__title {
+  background: linear-gradient(105deg, #fff4c2 0%, #f6d365 26%, #ff9f7a 52%, #7ee8fa 80%, #eec0c6 100%);
+  background-clip: text;
+  -webkit-background-clip: text;
+  color: transparent;
+  -webkit-text-fill-color: transparent;
+  filter: drop-shadow(0 6px 28px rgb(246 211 101 / .38));
+  animation: ql-result-pop .56s cubic-bezier(.18, .9, .22, 1) both, ql-result-sheen 2.6s ease-in-out .4s infinite;
+}
+
+.ql-result-fx--defeat::before {
+  background:
+    radial-gradient(ellipse at 50% 58%, rgb(120 10 10 / .06) 0%, rgb(35 0 0 / .64) 100%),
+    linear-gradient(180deg, rgb(20 0 0 / .22), rgb(60 0 0 / .34));
+  animation: ql-result-vignette .5s ease-out both;
+}
+
+.ql-result-fx--defeat .ql-result-fx__title {
+  color: var(--ql-danger);
+  letter-spacing: .08em;
+  text-shadow: 0 0 18px rgb(239 68 68 / .55), 0 0 52px rgb(220 38 38 / .38);
+  animation: ql-result-slam .62s cubic-bezier(.2, .9, .25, 1.05) both;
+}
+
+.ql-result-fx--defeat .ql-result-fx__kicker {
+  color: color-mix(in srgb, var(--ql-danger) 72%, var(--ql-text-secondary));
+}
+
+.ql-result-fx--draw .ql-result-fx__title {
+  color: var(--ql-primary);
   font-weight: 700;
-  line-height: 1.3;
-  letter-spacing: .04em;
-  overflow-wrap: anywhere;
+  letter-spacing: .18em;
+  text-shadow: 0 0 26px color-mix(in srgb, var(--ql-primary) 38%, transparent);
 }
-.ql-result-overlay__detail {
-  margin: 0;
-  color: var(--ql-text-secondary);
-  font-size: 13px;
-  line-height: 1.6;
-  overflow-wrap: anywhere;
+
+.ql-result-fx.is-leaving {
+  animation: ql-result-fade .36s ease-in forwards;
 }
-.ql-result-overlay__actions {
-  display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: 8px;
-  margin-top: 4px;
+
+.ql-result-fx.ql-reduced-motion {
+  animation: none !important;
 }
-.ql-result-overlay__button {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  min-height: 44px;
-  padding: 8px 14px;
-  border: 1px solid var(--ql-border);
-  border-radius: 8px;
-  background: var(--ql-bg);
-  color: var(--ql-text);
-  font: inherit;
-  font-size: 13px;
-  cursor: pointer;
-  touch-action: manipulation;
+
+.ql-result-fx.ql-reduced-motion .ql-result-fx__copy,
+.ql-result-fx.ql-reduced-motion .ql-result-fx__title,
+.ql-result-fx.ql-reduced-motion .ql-result-fx__hint,
+.ql-result-fx.ql-reduced-motion::before {
+  animation: none !important;
 }
-.ql-result-overlay__button:hover { border-color: var(--ql-primary); color: var(--ql-primary); }
-.ql-result-overlay__button:focus-visible { outline: 2px solid var(--ql-ring); outline-offset: 3px; }
-.ql-result-overlay__button--primary {
-  border-color: var(--ql-primary);
-  background: var(--ql-result-tint);
-  color: var(--ql-accent-foreground);
+
+@keyframes ql-result-copy-in {
+  from { opacity: 0; transform: translateY(10px); }
+  to { opacity: 1; transform: translateY(0); }
 }
-.ql-result-overlay__button--primary:hover { background: var(--ql-accent); }
-.ql-result-overlay-enter-active,
-.ql-result-overlay-leave-active { transition: opacity .24s ease; }
-.ql-result-overlay-enter-from,
-.ql-result-overlay-leave-to { opacity: 0; }
-.ql-result-overlay.ql-reduced-motion,
-.ql-result-overlay.ql-reduced-motion * { animation: none !important; transition: none !important; }
-@media (min-width: 900px) {
-  // 桌面端卡片靠顶，底部棋盘操作区保持可点。
-  .ql-result-overlay { align-items: start; padding-top: 24px; }
+
+@keyframes ql-result-pop {
+  from { opacity: 0; transform: scale(.72); }
+  to { opacity: 1; transform: scale(1); }
 }
-@media (max-width: 360px) {
-  .ql-result-overlay__actions { grid-template-columns: minmax(0, 1fr); }
-  .ql-result-overlay__card { padding: 16px; }
+
+@keyframes ql-result-slam {
+  0% { opacity: 0; transform: scale(1.45) translateX(0); }
+  22% { opacity: 1; transform: scale(1.02) translateX(-3px); }
+  38% { transform: scale(1.02) translateX(3px); }
+  54% { transform: scale(1.01) translateX(-2px); }
+  70% { transform: scale(1.005) translateX(2px); }
+  100% { opacity: 1; transform: scale(1) translateX(0); }
 }
-@media (pointer: coarse) {
-  .ql-result-overlay__button { min-height: 44px; }
+
+@keyframes ql-result-sheen {
+  0%, 100% { filter: drop-shadow(0 6px 28px rgb(246 211 101 / .3)); }
+  50% { filter: drop-shadow(0 6px 40px rgb(126 232 250 / .5)); }
 }
-@keyframes ql-result-card-in {
-  from { opacity: 0; transform: translateY(12px) scale(.96); }
-  to { opacity: 1; transform: translateY(0) scale(1); }
+
+@keyframes ql-result-vignette {
+  from { opacity: 0; }
+  to { opacity: 1; }
+}
+
+@keyframes ql-result-hint {
+  from { opacity: .42; }
+  to { opacity: .82; }
+}
+
+@keyframes ql-result-fade {
+  to { opacity: 0; }
 }

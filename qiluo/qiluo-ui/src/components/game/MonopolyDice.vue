@@ -1,21 +1,30 @@
 <script setup lang="ts">
 import { computed } from 'vue'
-import { diceFace, diceMotionDuration, diceRotation } from './diceMotion'
 import './MonopolyDice.scss'
 
-/** 立方体只旋转到 props 已确认的点数；rolling 仅播放翻滚动画，不生成新点数。 */
+/** 立方体只旋转到服务端确认的面；rolling 仅负责翻滚动画，不生成新点数。 */
 const props = withDefaults(defineProps<{
-  values: number[]
+  values?: number[]
   rolling?: boolean
   reducedMotion?: boolean
-  size?: number
+  size?: 'stage' | 'modal' | 'compact'
+  label?: string
 }>(), {
+  values: () => [1, 1],
   rolling: false,
   reducedMotion: false,
-  size: 64,
+  size: 'stage',
+  label: '',
 })
 
-const PIPS: Record<number, number[]> = {
+const clamp = (value: number) => Math.min(6, Math.max(1, Math.trunc(value) || 1))
+const dice = computed(() => {
+  const count = Math.max(1, Math.min(2, props.values.length))
+  return Array.from({ length: count }, (_, index) => clamp(props.values[index] ?? 1))
+})
+const label = computed(() => props.label || `服务端已确认骰子 ${dice.value.join(' + ')} 点`)
+const rotations = ['', 'rotateX(0deg) rotateY(0deg)', 'rotateY(180deg)', 'rotateY(-90deg)', 'rotateY(90deg)', 'rotateX(-90deg)', 'rotateX(90deg)']
+const pipLayouts: Record<number, number[]> = {
   1: [4],
   2: [0, 8],
   3: [0, 4, 8],
@@ -23,38 +32,30 @@ const PIPS: Record<number, number[]> = {
   5: [0, 2, 4, 6, 8],
   6: [0, 2, 3, 5, 6, 8],
 }
-
-const faces = computed(() => props.values.map(diceFace))
-const rolling = computed(() => props.rolling && !props.reducedMotion)
-const label = computed(() => (faces.value.length ? `骰子 ${faces.value.join(' + ')} 点` : '尚未掷骰'))
-const rootStyle = computed(() => ({
-  '--ql-dice-size': `${Math.max(24, Math.trunc(props.size) || 64)}px`,
-  '--ql-dice-duration': `${diceMotionDuration(props.reducedMotion)}ms`,
-}))
-const dieStyle = (face: number) => {
-  const rotation = diceRotation(face)
-  return { transform: `rotateX(${rotation.x}deg) rotateY(${rotation.y}deg)` }
-}
-const pips = (face: number) => {
-  const on = new Set(PIPS[face] ?? [])
-  return Array.from({ length: 9 }, (_, cell) => on.has(cell))
+const styleFor = (value: number) => ({ '--die-rotation': rotations[clamp(value)] })
+const pipsFor = (face: number) => {
+  const on = new Set(pipLayouts[clamp(face)])
+  return Array.from({ length: 9 }, (_, index) => on.has(index))
 }
 </script>
 
 <template>
   <div
-    class="ql-dice3d"
-    :class="{ 'is-rolling': rolling, 'is-reduced': reducedMotion }"
-    :style="rootStyle"
-    :data-rolling="rolling ? 'on' : 'off'"
+    class="mn-dice3d"
+    :class="[`mn-dice3d--${size}`, { 'is-rolling': rolling && !reducedMotion, 'is-reduced': reducedMotion }]"
     role="img"
     :aria-label="label"
   >
-    <div v-for="(face, index) in faces" :key="index" class="ql-dice3d__die" :data-value="face" :style="dieStyle(face)">
-      <div class="ql-dice3d__tumble">
-        <div class="ql-dice3d__cube">
-          <div v-for="side in 6" :key="side" class="ql-dice3d__face" :class="`ql-dice3d__face--${side}`">
-            <span v-for="(on, cell) in pips(side)" :key="cell" class="ql-dice3d__cell" :class="{ 'is-on': on }" />
+    <div v-for="(value, index) in dice" :key="index" class="mn-dice3d__die" :style="styleFor(value)">
+      <div class="mn-dice3d__tumble">
+        <div class="mn-dice3d__cube">
+          <div v-for="face in 6" :key="face" class="mn-dice3d__face" :class="`mn-dice3d__face--${face}`">
+            <span
+              v-for="(on, cell) in pipsFor(face)"
+              :key="cell"
+              class="mn-dice3d__cell"
+              :class="{ 'is-on': on }"
+            />
           </div>
         </div>
       </div>

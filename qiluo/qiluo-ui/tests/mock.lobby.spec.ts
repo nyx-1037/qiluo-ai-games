@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { createGameMockService } from '../src/mocks/service'
 import type { MockResponse } from '../src/mocks/protocol'
-import type { GameCall, GameMatch, GameType } from '../src/types/game'
+import type { GameCall, GameMatch, GameState, GameType } from '../src/types/game'
 import type {
   EnqueueResult, HistoryPage, HistoryStats, Leaderboard, LobbyMe, QueueHeartbeat, RoomPage, RoomView, SessionSummary,
 } from '../src/types/lobby'
@@ -159,16 +159,29 @@ describe('房间准备、AI 补位、开局与离开', () => {
     expect(lobbyMe().room).toBeNull()
   })
 
-  it('单人练习房：开启 AI 补位的 1 人房按单人局结算，不计天梯分', () => {
+  it('单人练习房：1 真人 + AI 补位开局恒为 MULTI，放弃按单人放弃记未完成且不计分', () => {
     scenario('lobby-no-join')
     const created = createRoom({ gameType: 'GOMOKU', players: 2, aiFill: true })
     vi.advanceTimersByTime(6000)
     expect(room(created.id).members.filter((member) => member).length).toBe(1)
     const started = data<{ matchId: string }>(request('POST', `/game/rooms/${created.id}/start`))
     const match = data<GameMatch>(request('GET', `/game/matches/${started.matchId}`))
-    expect(match).toMatchObject({ arena: 'SOLO', offlineSeconds: 0, turnSeconds: 0, rated: null })
+    // 对齐真实后端：1 真人 + AI 补位的房间局 arena 恒 MULTI，但真实参与者仅 1 人 → 不计分、不能配置。
+    expect(match).toMatchObject({ arena: 'MULTI', offlineSeconds: 120, turnSeconds: 180, rated: null, canConfigure: false, myOutcome: null })
+    expect(match.seats).toHaveLength(2)
+    expect(match.seats[0]).toMatchObject({ control: 'SELF', avatar: null, human: true })
+    expect(match.seats[1]).toMatchObject({ control: 'AI', avatar: 'orbit', human: false })
+    for (const [path, msg] of [['settings', '多人对局不支持回合设置'], ['autopilot', '多人对局不支持 AI 托管']] as const) {
+      const response = request('POST', `/game/matches/${started.matchId}/${path}`, { expectedVersion: match.version })
+      expect(response.status).toBe(409)
+      expect(response.body.msg).toContain(msg)
+    }
     const abandoned = data<GameMatch>(request('POST', `/game/matches/${started.matchId}/abandon`))
     expect(abandoned).toMatchObject({ status: 'ABANDONED', myOutcome: 'UNFINISHED', endReason: 'ABANDONED', rated: false, unratedReason: 'SINGLE_HUMAN' })
+    const history = data<HistoryPage>(request('GET', '/game/history?gameType=GOMOKU'))
+    expect(history.rows.find((row) => row.id === started.matchId)).toMatchObject({
+      arena: 'MULTI', status: 'ABANDONED', outcome: 'UNFINISHED', endReason: 'ABANDONED', rated: false, unratedReason: 'SINGLE_HUMAN', opponents: [],
+    })
   })
 })
 
@@ -247,6 +260,23 @@ describe('排行榜', () => {
       expect(request('GET', path).status).toBe(400)
     }
   })
+
+  it('天梯、定级与人机榜按游戏隔离：XIANGQI 无记录按 1200 定级中且不注入 GOMOKU 数值', () => {
+    const xiangqi = data<Leaderboard>(request('GET', '/game/leaderboard?gameType=XIANGQI'))
+    expect(xiangqi.me).toMatchObject({ rating: 1200, ratedGames: 0, played: 0, wins: 0, aiWins: null, provisional: true, rank: null, remaining: 5, minRatedGames: 5 })
+    expect(xiangqi.total).toBe(4)
+    expect(xiangqi.rows.some((row) => row.me)).toBe(false)
+    const xiangqiAi = data<Leaderboard>(request('GET', '/game/leaderboard?gameType=XIANGQI&board=AI'))
+    expect(xiangqiAi.me).toMatchObject({ played: 0, wins: 0, aiWins: 0, provisional: true, rating: null, rank: null })
+    expect(xiangqiAi.rows).toHaveLength(2)
+    expect(xiangqiAi.rows.every((row) => row.aiWins !== null && row.rating === null)).toBe(true)
+    const adminXiangqi = data<Leaderboard>(request('GET', '/game/leaderboard?gameType=XIANGQI&pageSize=50', undefined, admin))
+    expect(adminXiangqi.me).toMatchObject({ rating: 1200, ratedGames: 0, provisional: true, rank: null })
+    expect(adminXiangqi.rows.some((row) => row.me)).toBe(false)
+    const checkersAi = data<Leaderboard>(request('GET', '/game/leaderboard?gameType=CHECKERS&board=AI'))
+    expect(checkersAi).toMatchObject({ total: 0, rows: [] })
+    expect(checkersAi.me).toMatchObject({ played: 0, aiWins: 0, provisional: true, rank: null })
+  })
 })
 
 describe('历史与统计', () => {
@@ -276,6 +306,53 @@ describe('历史与统计', () => {
     expect(stats.solo).toMatchObject({ played: 1, losses: 1, unfinished: 1 })
     expect(stats.multi).toMatchObject({ played: 2, wins: 1, draws: 1 })
     expect(stats.games.find((game) => game.gameType === 'GOMOKU')?.solo.played).toBe(0)
+  })
+
+  it('种子回放：可回放行点开 200 且与历史一致，不可回放行不提供入口', () => {
+    const all = data<HistoryPage>(request('GET', '/game/history?pageSize=100'))
+    expect(all.rows.filter((row) => row.replayable).map((row) => row.id).sort()).toEqual(['simulated-history-aeroplane', 'simulated-history-xiangqi'])
+    expect(all.rows.filter((row) => ['simulated-history-doudizhu', 'simulated-history-monopoly', 'simulated-session-solo'].includes(row.id)).every((row) => !row.replayable)).toBe(true)
+    const xq = all.rows.find((row) => row.id === 'simulated-history-xiangqi')!
+    const xqReplay = data<{ match: GameMatch; frames: GameState[]; events: { seq: number; eventType: string }[] }>(request('GET', '/game/matches/simulated-history-xiangqi/replay'))
+    expect(xqReplay.events).toHaveLength(xqReplay.frames.length)
+    expect(xqReplay.events.every((event, index) => index === 0 || event.seq > xqReplay.events[index - 1]!.seq)).toBe(true)
+    expect(xqReplay.events[0]).toMatchObject({ seq: 0, eventType: 'INITIAL' })
+    expect(xqReplay.frames.every((frame) => frame.type === 'XIANGQI')).toBe(true)
+    const xqMatch = data<GameMatch>(request('GET', '/game/matches/simulated-history-xiangqi'))
+    expect(xqMatch).toMatchObject({ status: 'FINISHED', arena: 'MULTI', myOutcome: 'WIN', endReason: 'NORMAL', rated: true, ratingDelta: 18, ratingAfter: 1254, mySeat: 0, unratedReason: null })
+    expect(xqMatch.state.finished).toBe(true)
+    expect(xqReplay.match).toEqual(xqMatch)
+    expect(xq).toMatchObject({
+      arena: 'MULTI', source: 'ROOM', outcome: xqMatch.myOutcome, endReason: xqMatch.endReason, moveCount: xqReplay.events.length - 1,
+      rated: xqMatch.rated, ratingDelta: xqMatch.ratingDelta, ratingAfter: xqMatch.ratingAfter, mySeat: xqMatch.mySeat, replayable: true,
+    })
+    const plane = all.rows.find((row) => row.id === 'simulated-history-aeroplane')!
+    const planeReplay = data<{ match: GameMatch; frames: GameState[]; events: { seq: number; randomEvent?: { dice?: number } }[] }>(request('GET', '/game/matches/simulated-history-aeroplane/replay'))
+    expect(planeReplay.events).toHaveLength(planeReplay.frames.length)
+    expect(planeReplay.events.every((event, index) => index === 0 || event.seq > planeReplay.events[index - 1]!.seq)).toBe(true)
+    expect(planeReplay.frames.every((frame) => frame.type === 'AEROPLANE')).toBe(true)
+    expect(planeReplay.events.filter((event) => event.randomEvent?.dice != null).length).toBeGreaterThan(0)
+    const planeMatch = data<GameMatch>(request('GET', '/game/matches/simulated-history-aeroplane'))
+    expect(planeMatch).toMatchObject({ status: 'FINISHED', arena: 'SOLO', myOutcome: 'LOSS', endReason: 'NORMAL', rated: false, ratingDelta: null, unratedReason: 'SINGLE_HUMAN', mySeat: 0 })
+    expect(planeMatch.state.finished).toBe(true)
+    expect(plane).toMatchObject({
+      arena: 'SOLO', source: null, outcome: 'LOSS', endReason: 'NORMAL', moveCount: planeReplay.events.length - 1,
+      rated: false, unratedReason: 'SINGLE_HUMAN', opponents: [], opponentCount: 0, replayable: true,
+    })
+    for (const id of ['simulated-history-doudizhu', 'simulated-history-monopoly']) expect(request('GET', `/game/matches/${id}/replay`).status).toBe(404)
+    expect(request('GET', '/game/matches/simulated-history-xiangqi', undefined, admin).status).toBe(404)
+    expect(data<HistoryPage>(request('GET', '/game/history', undefined, admin)).rows.some((row) => row.replayable)).toBe(false)
+  })
+
+  it('重置恢复种子历史与可回放种子对局，清理新建记录', () => {
+    scenario('reset')
+    const history = data<HistoryPage>(request('GET', '/game/history?pageSize=100'))
+    expect(history.total).toBe(6)
+    expect(history.rows.filter((row) => row.replayable).map((row) => row.id).sort()).toEqual(['simulated-history-aeroplane', 'simulated-history-xiangqi'])
+    expect(data<GameMatch>(request('GET', '/game/matches/simulated-history-xiangqi')).myOutcome).toBe('WIN')
+    expect(data<GameMatch>(request('GET', '/game/matches/simulated-session-solo'))).toMatchObject({ status: 'PLAYING', arena: 'SOLO' })
+    const replay = data<{ frames: GameState[]; events: unknown[] }>(request('GET', '/game/matches/simulated-history-xiangqi/replay'))
+    expect(replay.frames).toHaveLength(replay.events.length)
   })
 })
 
@@ -322,16 +399,81 @@ describe('会话与多人对局视图', () => {
     expect(request('POST', `/game/matches/${match.id}/autopilot`, { expectedVersion: match.version, enabled: true }).status).toBe(409)
   })
 
-  it('两人局退出立即结束：离开方负、留守方胜，写积分与历史', () => {
+  it('1 真人 + 模拟客人：模拟真人席位按 AI 展示且自动推进到终局，写历史与回放', () => {
+    service.dispose()
+    service = createGameMockService({ random: () => 0.999 })
+    admin = login('mock-admin')
+    player = login('mock-player')
     const created = createRoom({ gameType: 'GOMOKU', players: 2, aiFill: false })
     vi.advanceTimersByTime(6000)
+    const started = data<{ matchId: string }>(request('POST', `/game/rooms/${created.id}/start`))
+    let match = data<GameMatch>(request('GET', `/game/matches/${started.matchId}`))
+    expect(match).toMatchObject({ arena: 'MULTI', status: 'PLAYING', version: 0 })
+    expect(match.seats[0]).toMatchObject({ seat: 0, control: 'SELF', human: true, avatar: null, online: true })
+    expect(match.seats[1]).toMatchObject({ seat: 1, name: '玩家二号', control: 'AI', human: true, online: true })
+    expect(match.turnAutomated).toBe(false)
+    let guestMoves = 0
+    let guard = 0
+    while (match.status === 'PLAYING' && guard < 300) {
+      guard += 1
+      if (match.turnAutomated) {
+        // 轮到模拟真人：由可见页面轮询 ai-turns 用本地策略推进，不产生模型调用。
+        expect(match.seats[match.state.turn]?.control).toBe('AI')
+        const before = match.version
+        match = data<GameMatch>(request('POST', `/game/matches/${match.id}/ai-turns`, { expectedVersion: match.version }))
+        expect(match.version).toBeGreaterThan(before)
+        expect(match.moves.at(-1)?.source).toBe('LOCAL')
+        expect(match.moves.at(-1)?.hosted).toBeUndefined()
+        guestMoves += 1
+      } else {
+        const empty = (match.state.board ?? []).flatMap((line, row) => line.flatMap((cell, col) => cell === 0 ? [{ row, col }] : []))
+        expect(empty.length).toBeGreaterThan(0)
+        const cell = empty[0]!
+        match = data<GameMatch>(request('POST', `/game/matches/${match.id}/actions`, {
+          commandId: `auto-${match.version}`, expectedVersion: match.version, action: { type: 'PLACE', row: cell.row, col: cell.col },
+        }))
+      }
+    }
+    expect(match.status).toBe('FINISHED')
+    expect(guestMoves).toBeGreaterThan(0)
+    expect(['WIN', 'LOSS', 'DRAW']).toContain(match.myOutcome)
+    expect(match.rated).toBe(false)
+    expect(match.unratedReason).toBe('SINGLE_HUMAN')
+    // 1 真人 + 模拟客人没有真实对手，天梯不计分也不产生模型调用。
+    expect(data<GameCall[]>(request('GET', '/monitor/gameAi/calls', undefined, admin))).toEqual([])
+    const history = data<HistoryPage>(request('GET', '/game/history?gameType=GOMOKU'))
+    const row = history.rows.find((item) => item.id === started.matchId)!
+    expect(row).toMatchObject({
+      arena: 'MULTI', source: 'ROOM', status: 'FINISHED', outcome: match.myOutcome, endReason: 'NORMAL',
+      rated: false, unratedReason: 'SINGLE_HUMAN', replayable: true, mySeat: match.humanSeat, seatCount: 2,
+    })
+    expect(row.ratingDelta).toBeNull()
+    // 结束后按完整着法回放：events seq 严格递增且与 frames 等长。
+    const replay = data<{ frames: unknown[]; events: { seq: number; eventType: string }[]; match: GameMatch }>(request('GET', `/game/matches/${started.matchId}/replay`))
+    expect(replay.frames).toHaveLength(replay.events.length)
+    expect(replay.events[0]).toMatchObject({ seq: 0, eventType: 'INITIAL' })
+    expect(replay.events.every((event, index) => index === 0 || event.seq > replay.events[index - 1]!.seq)).toBe(true)
+    expect(replay.match).toMatchObject({ status: 'FINISHED', myOutcome: match.myOutcome })
+    expect(data<HistoryPage>(request('GET', '/game/history?gameType=GOMOKU')).rows.filter((item) => item.id === started.matchId)).toHaveLength(1)
+  })
+
+  it('2 名真实账号：退出即判负结束，离开方负、留守方胜并写天梯积分与历史', () => {
+    const created = createRoom({ gameType: 'GOMOKU', players: 2, aiFill: false })
+    data<RoomView>(join(created.code, admin))
+    data<RoomView>(request('POST', `/game/rooms/${created.id}/ready`, { ready: true }, admin))
     const started = data<{ matchId: string }>(request('POST', `/game/rooms/${created.id}/start`))
     const ended = data<GameMatch>(request('POST', `/game/matches/${started.matchId}/abandon`))
     expect(ended).toMatchObject({ status: 'FINISHED', myOutcome: 'LOSS', endReason: 'SELF_LEFT', rated: true, ratingDelta: -16, ratingAfter: 1220 })
     expect(ended.result).toContain('本局落败')
     expect(lobbyMe().room).toBeNull()
+    const rival = data<GameMatch>(request('GET', `/game/matches/${started.matchId}`, undefined, admin))
+    expect(rival).toMatchObject({ status: 'FINISHED', myOutcome: 'WIN', endReason: 'OPPONENT_LEFT', rated: true, ratingDelta: 18, ratingAfter: 1262 })
     const history = data<HistoryPage>(request('GET', '/game/history?gameType=GOMOKU'))
-    expect(history.rows.find((row) => row.id === started.matchId)).toMatchObject({ outcome: 'LOSS', endReason: 'SELF_LEFT', rated: true, ratingDelta: -16 })
+    expect(history.rows.find((row) => row.id === started.matchId)).toMatchObject({
+      outcome: 'LOSS', endReason: 'SELF_LEFT', rated: true, ratingDelta: -16, ratingAfter: 1220, arena: 'MULTI', source: 'ROOM', replayable: true,
+    })
+    const rivalHistory = data<HistoryPage>(request('GET', '/game/history?gameType=GOMOKU', undefined, admin))
+    expect(rivalHistory.rows.find((row) => row.id === started.matchId)).toMatchObject({ outcome: 'WIN', endReason: 'OPPONENT_LEFT', rated: true, ratingDelta: 18 })
   })
 })
 
@@ -352,7 +494,7 @@ describe('严格输入与未开放游戏', () => {
     }
   })
 
-  it('狼人杀不能建房或匹配，文字冒险不能建房；GO 房间可建但联机对局明确未模拟', () => {
+  it('狼人杀不能建房或匹配，文字冒险不能建房；GO/CHECKERS 房间可建并可开局（联机元数据 available=true）', () => {
     for (const body of [{ gameType: 'WEREWOLF', visibility: 'PUBLIC', players: 6, aiFill: true }, { gameType: 'ADVENTURE', visibility: 'PUBLIC', aiFill: false }]) {
       expect(request('POST', '/game/lobby/rooms', body).status).toBe(400)
     }
@@ -361,7 +503,14 @@ describe('严格输入与未开放游戏', () => {
     const go = createRoom({ gameType: 'GO', players: 2, variant: '19' })
     expect(go).toMatchObject({ gameType: 'GO', variant: '19', variantLabel: '19 路 · 标准' })
     vi.advanceTimersByTime(6000)
-    expect(request('POST', `/game/rooms/${go.id}/start`).status).toBe(400)
+    const started = data<{ matchId: string }>(request('POST', `/game/rooms/${go.id}/start`))
+    expect(data<GameMatch>(request('GET', `/game/matches/${started.matchId}`))).toMatchObject({ gameType: 'GO', arena: 'MULTI', status: 'PLAYING' })
+    scenario('reset')
+    const checkers = createRoom({ gameType: 'CHECKERS', players: 2 })
+    expect(checkers).toMatchObject({ gameType: 'CHECKERS', variant: 'CN' })
+    vi.advanceTimersByTime(6000)
+    const next = data<{ matchId: string }>(request('POST', `/game/rooms/${checkers.id}/start`))
+    expect(data<GameMatch>(request('GET', `/game/matches/${next.matchId}`))).toMatchObject({ gameType: 'CHECKERS', arena: 'MULTI', status: 'PLAYING' })
   })
 })
 

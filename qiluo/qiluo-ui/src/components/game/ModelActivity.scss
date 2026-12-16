@@ -1,127 +1,55 @@
-// 模型活动与对局席位面板同一套边框与字号；来源徽标只区分决策通道，不暗示强弱。
 .ql-model-activity {
-  --ql-model-badge-bg: color-mix(in srgb, var(--ql-primary) 10%, var(--ql-bg));
-  --ql-model-badge-ink: color-mix(in srgb, var(--ql-primary) 78%, var(--ql-text));
-  --ql-model-badge-line: color-mix(in srgb, var(--ql-primary) 32%, var(--ql-bg));
   min-width: 0;
   padding: 16px;
+  border-bottom: 1px solid var(--ql-border);
+  background: var(--ql-bg);
   color: var(--ql-text);
-  font-size: 14px;
-  line-height: 1.6;
-  *, *::before, *::after { box-sizing: border-box; }
-  h3, h4, p { margin: 0; overflow-wrap: anywhere; }
-  h3 { font-size: 15px; font-weight: 600; }
-  h4 { font-size: 13px; font-weight: 600; }
 }
-html.dark .ql-model-activity {
-  --ql-model-badge-bg: color-mix(in srgb, var(--ql-primary) 18%, var(--ql-bg));
-  --ql-model-badge-ink: color-mix(in srgb, var(--ql-primary) 62%, var(--ql-text));
-  --ql-model-badge-line: color-mix(in srgb, var(--ql-primary) 45%, var(--ql-bg));
-}
-.ql-model-activity__heading {
-  display: flex;
-  align-items: flex-start;
-  justify-content: space-between;
-  gap: 8px;
+.adventure-journal .ql-model-activity {
   margin-bottom: 12px;
-}
-.ql-model-activity__heading h3 { margin-top: 2px; }
-.ql-model-activity__live {
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-  color: var(--ql-primary);
-  font-size: 11px;
-  white-space: nowrap;
-}
-.ql-model-activity__live i {
-  width: 6px;
-  height: 6px;
-  border-radius: 50%;
-  background: var(--ql-primary);
-  animation: ql-model-pulse 1.2s ease-in-out infinite;
-}
-.ql-model-activity__job {
-  display: grid;
-  gap: 8px;
-  padding: 12px;
   border: 1px solid var(--ql-border);
   border-radius: 8px;
-  background: var(--ql-game-soft, var(--ql-bg-muted));
 }
-.ql-model-activity__job-line {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 8px;
-  font-size: 12px;
-}
-.ql-model-activity__badges {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 6px;
-}
-.ql-model-activity__hint,
-.ql-model-activity__message,
-.ql-model-activity__idle {
-  color: var(--ql-text-secondary);
-  font-size: 11px;
-}
-.ql-model-activity__message { font-size: 12px; }
-.ql-model-badge {
-  display: inline-flex;
-  align-items: center;
-  padding: 1px 6px;
-  border: 1px solid var(--ql-model-badge-line);
-  border-radius: 4px;
-  background: var(--ql-model-badge-bg);
-  color: var(--ql-model-badge-ink);
-  font: 10px/1.7 'JetBrains Mono', monospace;
-  white-space: nowrap;
-}
-// 规则、本地与人类通道不经过模型，徽标保持中性色。
-.ql-model-badge[data-source='HUMAN'],
-.ql-model-badge[data-source='LOCAL'],
-.ql-model-badge[data-source='RULE_DIRECT'] {
-  --ql-model-badge-bg: var(--ql-bg-muted);
-  --ql-model-badge-ink: var(--ql-text-secondary);
-  --ql-model-badge-line: var(--ql-border);
-}
-.ql-model-activity__moves { margin-top: 16px; }
-.ql-model-activity__list {
-  max-height: 320px;
-  margin: 0;
-  padding: 0;
-  overflow-y: auto;
-  overscroll-behavior: contain;
-  list-style: none;
-}
-.ql-model-activity__list li {
-  display: grid;
-  gap: 4px;
-  min-width: 0;
-  padding: 12px 0;
-  border-bottom: 1px solid var(--ql-border);
-}
-.ql-model-activity__move-head {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  justify-content: space-between;
-  gap: 8px;
-}
-.ql-model-activity__list strong { font-size: 12px; }
-.ql-model-activity__list p { color: var(--ql-text-secondary); font-size: 12px; }
-.ql-model-activity__list .ql-muted { font-size: 10px; }
-.ql-model-activity__note {
-  margin-top: 12px !important;
-  color: var(--ql-text-secondary);
-  font-size: 11px;
-}
-.ql-model-activity.ql-reduced-motion *,
-.ql-model-activity *::after { animation: none !important; }
-@media (prefers-reduced-motion: reduce) {
-  .ql-model-activity * { animation: none !important; transition: none !important; }
-}
+.ql-model-heading, .ql-model-call-heading { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+.ql-model-heading { margin-bottom: 12px; }
+.ql-model-heading-tools { display: inline-flex; align-items: center; justify-content: flex-end; flex-wrap: wrap; gap: 10px; }
+.ql-model-heading h3 { margin: 2px 0 0; font-size: 15px; }
+.ql-model-live { display: inline-flex; align-items: center; gap: 6px; color: var(--ql-primary); font-size: 11px; }
+.ql-model-live i { width: 6px; height: 6px; border-radius: 50%; background: var(--ql-primary); animation: ql-model-pulse 1.2s ease-in-out infinite; }
+.ql-model-call { padding: 12px 0; border-top: 1px solid var(--ql-border); }
+.ql-model-call-heading { color: var(--ql-text-secondary); font-size: 11px; }
+.ql-model-call-heading strong { color: var(--ql-text); font-size: 12px; }
+.ql-model-call-tools { display: inline-flex; align-items: center; justify-content: flex-end; flex-wrap: wrap; gap: 8px; }
+.ql-model-name { margin: 3px 0 8px; color: var(--ql-text-secondary); font-size: 10px; overflow-wrap: anywhere; }
+.ql-model-params { display: flex; flex-wrap: wrap; gap: 4px; margin: 0 0 8px; }
+.ql-model-param { padding: 1px 6px; border: 1px solid var(--ql-border); border-radius: 999px; color: var(--ql-text-secondary); font-size: 10px; }
+.ql-model-output { min-height: 42px; margin: 0; padding: 10px; border-left: 2px solid var(--ql-primary); border-radius: 0 6px 6px 0; background: var(--ql-game-soft, var(--ql-bg-muted)); font-size: 12px; line-height: 1.75; white-space: pre-wrap; overflow-wrap: anywhere; }
+.ql-model-output::after { content: ''; display: inline-block; width: 1px; height: 1em; margin-left: 2px; vertical-align: -.15em; background: var(--ql-primary); animation: ql-model-caret .8s step-end infinite; }
+.ql-model-narrative { max-height: 280px; overflow-y: auto; overscroll-behavior: contain; }
+.ql-model-waiting { display: flex; align-items: center; gap: 8px; min-height: 42px; margin: 0; color: var(--ql-text-secondary); font-size: 11px; }
+.ql-model-breath { flex: none; width: 8px; height: 8px; border-radius: 50%; background: var(--ql-primary); animation: ql-model-breathe 1.8s ease-in-out infinite; }
+.ql-model-progress { display: flex; align-items: center; gap: 8px; margin: 0; color: var(--ql-text-secondary); font-size: 11px; }
+.ql-model-error { margin: 0; color: var(--ql-danger); font-size: 11px; overflow-wrap: anywhere; }
+.ql-model-idle { margin: 0; color: var(--ql-text-secondary); font-size: 11px; }
+.ql-model-reasoning { margin: 0 0 8px; border: 1px solid var(--ql-border); border-radius: 6px; background: var(--ql-bg-muted); }
+.ql-model-reasoning summary { padding: 6px 10px; color: var(--ql-text-secondary); font-size: 11px; cursor: pointer; user-select: none; }
+.ql-model-reasoning-body { max-height: 180px; overflow-y: auto; overscroll-behavior: contain; padding: 0 10px 8px; color: var(--ql-text-secondary); font-size: 11px; line-height: 1.7; white-space: pre-wrap; overflow-wrap: anywhere; }
+.ql-model-settings { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-top: 12px; padding-top: 10px; border-top: 1px solid var(--ql-border); color: var(--ql-text-secondary); font-size: 11px; }
+.ql-debug-dialog h4 { margin: 14px 0 6px; font-size: 12px; }
+.ql-debug-pre { max-height: 26vh; margin: 0; padding: 10px; overflow: auto; border: 1px solid var(--ql-border); border-radius: 6px; background: var(--ql-bg-muted); font-size: 11px; line-height: 1.6; white-space: pre-wrap; overflow-wrap: anywhere; }
+.ql-debug-toolbar { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin: 4px 0 10px; }
+.ql-debug-calls { display: grid; gap: 8px; margin: 0; padding: 0; list-style: none; max-height: 46vh; overflow-y: auto; overscroll-behavior: contain; }
+.ql-debug-call { display: flex; align-items: center; justify-content: space-between; gap: 12px; width: 100%; padding: 10px 12px; border: 1px solid var(--ql-border); border-radius: 8px; background: var(--ql-bg); color: var(--ql-text); text-align: left; cursor: pointer; }
+.ql-debug-call:hover, .ql-debug-call:focus-visible { border-color: var(--ql-primary); background: var(--ql-bg-muted); }
+.ql-debug-call > span { display: grid; gap: 2px; min-width: 0; }
+.ql-debug-call strong, .ql-debug-call small { overflow-wrap: anywhere; }
+.ql-debug-call small, .ql-debug-call > .ql-muted { color: var(--ql-text-secondary); font-size: 10px; }
+.ql-model-direct .ql-model-output { border-left-color: var(--ql-text-secondary); }
 @keyframes ql-model-pulse { 0%, 100% { opacity: .35; } 50% { opacity: 1; } }
+@keyframes ql-model-caret { 0%, 45% { opacity: 1; } 50%, 100% { opacity: 0; } }
+@keyframes ql-model-breathe {
+  0% { opacity: .35; box-shadow: 0 0 0 0 color-mix(in srgb, var(--ql-primary) 35%, transparent); }
+  70% { opacity: 1; box-shadow: 0 0 0 8px transparent; }
+  100% { opacity: .35; box-shadow: 0 0 0 0 transparent; }
+}
+.ql-reduced-motion .ql-model-activity *, .ql-model-activity *::after { animation: none !important; }

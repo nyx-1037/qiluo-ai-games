@@ -4,6 +4,7 @@ import { defineComponent, h, reactive } from 'vue'
 import { flushPromises, mount, type VueWrapper } from '@vue/test-utils'
 import { createMemoryHistory, createRouter, RouterView } from 'vue-router'
 import { NRadioGroup, NSelect } from 'naive-ui'
+import { createPinia, setActivePinia } from 'pinia'
 import HistoryPage from '../history/index.vue'
 import { eventNames } from '../support'
 import type { GameCatalog } from '@/types/game'
@@ -44,6 +45,7 @@ const page = (rows: HistoryRow[], total = rows.length): HistoryPageData => ({ to
 
 const wrappers: VueWrapper[] = []
 beforeEach(() => {
+  setActivePinia(createPinia())
   vi.clearAllMocks()
   api.listCatalog.mockResolvedValue(response(catalog()))
   api.getHistory.mockResolvedValue(response(page([row()])))

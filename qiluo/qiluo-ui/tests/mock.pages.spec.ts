@@ -4,6 +4,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { defineComponent, h, nextTick, reactive } from 'vue'
 import { DOMWrapper, flushPromises, mount, type VueWrapper } from '@vue/test-utils'
 import { createMemoryHistory, createRouter, RouterView } from 'vue-router'
+import { createPinia, setActivePinia } from 'pinia'
 import { NFormItem, NInputNumber, NSelect, NSwitch } from 'naive-ui'
 import HistoryPage from '../src/views/game/history/index.vue'
 import LobbyPage from '../src/views/game/lobby/index.vue'
@@ -137,6 +138,7 @@ function visibility(hidden: boolean) {
   document.dispatchEvent(new Event('visibilitychange'))
 }
 beforeEach(() => {
+  setActivePinia(createPinia())
   vi.resetAllMocks()
   useUserStore().token = crypto.randomUUID()
   vi.spyOn(document, 'hidden', 'get').mockReturnValue(false)
@@ -306,6 +308,43 @@ describe('完整回放实际页面', () => {
     expect(pageDom().get('.ql-replay-current').text()).toContain('事件 1')
     expect(pageDom().get('.ql-replay-controls').text()).toContain('自动播放')
     expect(api.getReplay).toHaveBeenCalledTimes(1)
+  })
+
+  it('手动暂停按钮与空格键可随时暂停并继续回放', async () => {
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
+    await screen('/game/history?replay=page-match')
+    await click('自动播放')
+    await vi.advanceTimersByTimeAsync(1200)
+    await nextTick()
+    await flushPromises()
+    // 帧 0 的当前事件 seq 为 0；推进一帧后当前事件显示“事件 1”，顶部帧计数为“事件 2 / 121”。
+    expect(pageDom().get('.ql-replay-controls .mono').text()).toContain('事件 2 / 121')
+    expect(pageDom().get('.ql-replay-current').text()).toContain('事件 1')
+    await click('暂停')
+    await nextTick()
+    expect(pageDom().get('.ql-replay-controls').text()).toContain('已暂停')
+    expect(pageDom().get('.ql-replay-controls').text()).toContain('继续播放')
+    await vi.advanceTimersByTimeAsync(3600)
+    await nextTick()
+    await flushPromises()
+    expect(pageDom().get('.ql-replay-controls .mono').text()).toContain('事件 2 / 121')
+
+    // 空格键继续播放；再次按空格手动暂停。
+    window.dispatchEvent(new KeyboardEvent('keydown', { key: ' ', bubbles: true }))
+    await nextTick()
+    await flushPromises()
+    await vi.advanceTimersByTimeAsync(1200)
+    await nextTick()
+    await flushPromises()
+    expect(pageDom().get('.ql-replay-controls .mono').text()).toContain('事件 3 / 121')
+    window.dispatchEvent(new KeyboardEvent('keydown', { key: ' ', bubbles: true }))
+    await nextTick()
+    await flushPromises()
+    expect(pageDom().get('.ql-replay-controls').text()).toContain('已暂停')
+    await vi.advanceTimersByTimeAsync(2400)
+    await nextTick()
+    await flushPromises()
+    expect(pageDom().get('.ql-replay-controls .mono').text()).toContain('事件 3 / 121')
   })
 
   it('不展示进行中策略，并可重试服务端回放错误', async () => {

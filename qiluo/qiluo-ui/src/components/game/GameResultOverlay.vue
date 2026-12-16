@@ -1,81 +1,99 @@
 <script setup lang="ts">
-import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
+import { computed, onBeforeUnmount, onMounted, ref } from 'vue'
 import type { ResultOutcome } from './gameResult'
-import { startResultFx, stopResultFx, type ResultFxHandle } from './gameResultFx'
+import { ResultFx } from './gameResultFx'
 import './GameResultOverlay.scss'
 
-/** 纯展示结算浮层：文案与结果类型全部来自 props，不判定胜负、不请求接口。 */
 const props = withDefaults(defineProps<{
-  show: boolean
   outcome: ResultOutcome
-  title: string
-  detail?: string
+  title?: string
+  subtitle?: string
   reducedMotion?: boolean
-  /** 小标题可由调用方覆盖（例如“结算 · 未完成”）。 */
-  eyebrow?: string
-  /** 次要按钮文案；多人局使用“再匹配”。 */
-  againLabel?: string
-  /** 对手离场的胜利不播放庆祝特效。 */
-  celebrate?: boolean
+  duration?: number
 }>(), {
-  detail: '',
+  title: '',
+  subtitle: '',
   reducedMotion: false,
-  eyebrow: '',
-  againLabel: '再来一局',
-  celebrate: true,
+  duration: 0,
 })
 
-const emit = defineEmits<{ close: []; again: [] }>()
+const emit = defineEmits<{ done: [] }>()
 
-const EYEBROWS: Record<ResultOutcome, string> = {
-  win: '结算 · 胜利',
-  loss: '结算 · 失败',
-  draw: '结算 · 平局',
-  abandoned: '结算 · 已放弃',
+const DEFAULT_DURATION: Record<ResultOutcome, number> = { victory: 4400, defeat: 2800, draw: 3200 }
+const FADE_MS = 360
+const canvasEl = ref<HTMLCanvasElement>()
+const leaving = ref(false)
+const label = computed(() => props.title || (props.outcome === 'victory' ? '游戏胜利' : props.outcome === 'defeat' ? 'GAME OVER' : '平局'))
+const kicker = computed(() => props.outcome === 'victory' ? 'VICTORY' : props.outcome === 'defeat' ? 'DEFEAT' : 'DRAW')
+
+let fx: ResultFx | null = null
+let closeTimer: ReturnType<typeof setTimeout> | undefined
+let fadeTimer: ReturnType<typeof setTimeout> | undefined
+let closing = false
+
+function dismiss() {
+  if (closing) return
+  closing = true
+  leaving.value = true
+  if (closeTimer) {
+    clearTimeout(closeTimer)
+    closeTimer = undefined
+  }
+  fadeTimer = setTimeout(() => emit('done'), props.reducedMotion ? 0 : FADE_MS)
 }
 
-const canvas = ref<HTMLCanvasElement>()
-const fxEnabled = computed(() => props.show && props.outcome === 'win' && props.celebrate && !props.reducedMotion)
-const eyebrow = computed(() => props.eyebrow || EYEBROWS[props.outcome])
-let fx: ResultFxHandle | null = null
+function arm(ms: number) {
+  closeTimer = setTimeout(() => {
+    closeTimer = undefined
+    if (document.hidden) {
+      arm(1200)
+      return
+    }
+    dismiss()
+  }, ms)
+}
 
-function stopFx() {
-  stopResultFx(fx)
+function onKey(event: KeyboardEvent) {
+  if (event.key !== 'Escape') return
+  event.preventDefault()
+  event.stopPropagation()
+  dismiss()
+}
+
+onMounted(() => {
+  if (canvasEl.value) fx = ResultFx.start(canvasEl.value, props.outcome, { animate: !props.reducedMotion })
+  arm(props.duration || DEFAULT_DURATION[props.outcome])
+  window.addEventListener('keydown', onKey, true)
+  window.addEventListener('pointerdown', dismiss)
+})
+
+onBeforeUnmount(() => {
+  closing = true
+  if (closeTimer) clearTimeout(closeTimer)
+  if (fadeTimer) clearTimeout(fadeTimer)
+  closeTimer = undefined
+  fadeTimer = undefined
+  fx?.stop()
   fx = null
-}
-
-function startFx() {
-  stopFx()
-  if (!fxEnabled.value) return
-  fx = startResultFx(canvas.value, props.outcome, { reducedMotion: props.reducedMotion })
-}
-
-onMounted(startFx)
-watch(fxEnabled, (enabled) => { if (enabled) startFx(); else stopFx() }, { flush: 'post' })
-onBeforeUnmount(stopFx)
+  window.removeEventListener('keydown', onKey, true)
+  window.removeEventListener('pointerdown', dismiss)
+})
 </script>
 
 <template>
-  <Transition :css="!reducedMotion" name="ql-result-overlay">
-    <div
-      v-if="show"
-      class="ql-result-overlay"
-      :class="[`ql-result-overlay--${outcome}`, { 'ql-reduced-motion': reducedMotion }]"
-      :data-outcome="outcome"
-      :data-motion="reducedMotion ? 'off' : 'on'"
-      role="dialog"
-      :aria-label="title"
-    >
-      <canvas v-if="fxEnabled" ref="canvas" class="ql-result-overlay__fx" aria-hidden="true" />
-      <div class="ql-result-overlay__card">
-        <span class="ql-result-overlay__eyebrow">{{ eyebrow }}</span>
-        <h2 class="ql-result-overlay__title">{{ title }}</h2>
-        <p v-if="detail" class="ql-result-overlay__detail">{{ detail }}</p>
-        <div class="ql-result-overlay__actions">
-          <button type="button" class="ql-result-overlay__button" data-action="close" aria-label="关闭结算浮层，查看棋盘" @click="emit('close')">查看棋盘</button>
-          <button type="button" class="ql-result-overlay__button ql-result-overlay__button--primary" data-action="again" :aria-label="againLabel" @click="emit('again')">{{ againLabel }}</button>
-        </div>
-      </div>
+  <div
+    class="ql-result-fx"
+    :class="[`ql-result-fx--${outcome}`, { 'is-leaving': leaving, 'ql-reduced-motion': reducedMotion }]"
+    :data-outcome="outcome"
+    :data-motion="reducedMotion ? 'off' : 'on'"
+    aria-hidden="true"
+  >
+    <canvas ref="canvasEl" class="ql-result-fx__canvas" />
+    <div class="ql-result-fx__copy">
+      <span class="ql-result-fx__kicker">{{ kicker }}</span>
+      <strong class="ql-result-fx__title">{{ label }}</strong>
+      <p v-if="subtitle" class="ql-result-fx__subtitle">{{ subtitle }}</p>
     </div>
-  </Transition>
+    <span class="ql-result-fx__hint">点击任意处继续</span>
+  </div>
 </template>

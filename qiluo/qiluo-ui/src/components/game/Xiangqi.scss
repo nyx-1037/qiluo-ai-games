@@ -21,10 +21,12 @@
   .xq-caption { margin-bottom: 8px; }
   .xq-caption > div { display: flex; flex-wrap: wrap; align-items: center; gap: 12px; }
   .xq-caption strong { color: var(--ql-text); font: 600 19px/1.5 'STKaiti', 'KaiTi', serif; letter-spacing: 2px; }
-  .xq-status { border-left: 3px solid var(--ql-primary); background: var(--xq-soft); border-radius: 4px; padding: 9px 12px; }
-  .xq-check { margin-top: 8px; padding: 8px 12px; color: var(--xq-red); background: var(--xq-face); border: 1px solid var(--xq-red); border-radius: 4px; font-weight: 600; }
+  .xq-status { border-left: 3px solid var(--ql-primary); background: var(--xq-soft); border-radius: var(--ql-game-radius, 8px); padding: 9px 12px; }
+  .xq-check { margin-top: 8px; padding: 8px 12px; color: var(--xq-red); background: var(--xq-face); border: 1px solid var(--xq-red); border-radius: var(--ql-game-radius, 8px); font-weight: 600; }
   .xq-check span { font-size: 12px; font-weight: 400; }
-  .xq-seat { padding: 8px 4px; color: var(--ql-text-secondary); font-size: 12px; text-align: center; overflow-wrap: anywhere; }
+  .xq-seat { display: flex; flex-wrap: wrap; align-items: center; justify-content: center; gap: 8px; padding: 6px 4px; color: var(--ql-text-secondary); font-size: 12px; text-align: center; overflow-wrap: anywhere; }
+  .xq-seat .ql-chibi { --chibi-size: clamp(40px, 6cqi, 52px); }
+  .xq-seat > span { min-width: 0; }
   .xq-seat.current { color: var(--ql-primary); font-weight: 600; }
 
   // 棋盘不旋转、不倾斜：屏幕坐标与命中层共用 54 单位步长。
@@ -32,6 +34,14 @@
   .xq-board-svg { display: block; width: 100%; height: auto; }
   .xq-frame { fill: var(--xq-frame); stroke: var(--xq-line); stroke-width: 1.4; }
   .xq-outline { fill: var(--xq-board); stroke: var(--xq-line); stroke-width: .7; }
+  // 几何底纹：角部扇形、虚线内框、河界色带与中央菱形徽记。
+  .xq-geo-border { fill: none; stroke: color-mix(in srgb, var(--xq-line) 42%, transparent); stroke-width: .8; stroke-dasharray: 3 6; }
+  .xq-geo-river { fill: color-mix(in srgb, var(--xq-line) 6%, transparent); }
+  .xq-geo-medallion { fill: color-mix(in srgb, var(--xq-red) 7%, transparent); stroke: color-mix(in srgb, var(--xq-red) 42%, transparent); stroke-width: 1; }
+  .xq-geo-diamond { fill: none; stroke: color-mix(in srgb, var(--xq-red) 58%, transparent); stroke-width: 1.4; }
+  .xq-geo-diamond--sm { stroke-width: 1.1; opacity: .7; }
+  .xq-geo-corner { fill: none; stroke: color-mix(in srgb, var(--xq-red) 45%, transparent); stroke-width: 1.6; stroke-linecap: round; }
+  .xq-geo-fan { fill: color-mix(in srgb, var(--xq-line) 7%, transparent); }
   .xq-lines { fill: none; stroke: var(--xq-line); stroke-width: 1.05; }
   .xq-river { fill: var(--xq-line); font: 24px 'STKaiti', 'KaiTi', serif; letter-spacing: 8px; text-anchor: middle; dominant-baseline: central; }
   .xq-coordinates { fill: var(--ql-text-secondary); font: 11px 'JetBrains Mono', monospace; text-anchor: middle; dominant-baseline: central; }
@@ -39,7 +49,7 @@
   .xq-point { background: none; border: 0; padding: 0; min-width: 0; min-height: 0; border-radius: 6px; cursor: pointer; }
   .xq-point[aria-disabled='true'] { cursor: default; }
   .xq-point:focus-visible { outline-offset: -2px; }
-  .xq-piece { pointer-events: none; }
+  .xq-piece { pointer-events: none; animation: xq-piece-in .18s ease-out; }
   .xq-piece-base { fill: var(--xq-depth); stroke: var(--xq-line); stroke-width: .6; }
   .xq-piece-face { fill: var(--xq-face); stroke: currentColor; stroke-width: 1.2; }
   .xq-piece-ring { fill: none; stroke: currentColor; stroke-width: .85; }
@@ -48,6 +58,7 @@
   .xq-last-path { fill: none; stroke: var(--ql-primary); stroke-width: 2; opacity: .8; }
   .xq-last-path path { stroke-dasharray: 6 5; }
   .xq-last-path rect { fill: var(--xq-soft); }
+  .xq-last-path circle { transform-box: fill-box; transform-origin: center; animation: xq-last-move .5s ease-out; }
   .xq-legal { fill: var(--xq-soft); fill-opacity: .65; stroke: var(--ql-primary); stroke-width: 2.5; }
   .xq-selected { fill: none; stroke: var(--ql-primary); stroke-width: 2.5; }
   .xq-target circle { fill: none; stroke: var(--ql-primary); stroke-width: 3; stroke-dasharray: 5 3; }
@@ -63,7 +74,7 @@
   .xq-targets { margin-top: 12px; }
   .xq-targets summary { cursor: pointer; min-height: 44px; padding: 10px 0; color: var(--ql-text-secondary); }
   .xq-targets > div { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
-  .xq-button { min-height: 44px; padding: 8px 12px; border: 1px solid var(--ql-border); border-radius: 6px; background: var(--ql-bg); color: var(--ql-text); cursor: pointer; transition: border-color .14s, background-color .14s; }
+  .xq-button { min-height: 44px; padding: 8px 12px; border: 1px solid var(--ql-border); border-radius: var(--ql-game-radius, 8px); background: var(--ql-bg); color: var(--ql-text); cursor: pointer; transition: border-color .14s, background-color .14s; }
   .xq-button:hover:not(:disabled), .xq-button[aria-pressed='true'] { border-color: var(--ql-primary); background: var(--xq-soft); }
   .xq-button:disabled { cursor: not-allowed; opacity: .55; }
   .xq-primary { border-color: var(--ql-primary); background: var(--xq-soft); color: var(--ql-primary); font-weight: 600; }
@@ -76,15 +87,48 @@
   .xq-loupe { width: 108px; height: 108px; flex: 0 0 108px; overflow: hidden; }
   .xq-loupe-bg { fill: var(--xq-board); }
   .xq-ghost { opacity: .55; }
-  .xq-resign { width: 100%; border: 1px solid var(--xq-red); border-radius: 6px; padding: 12px; background: var(--ql-bg); }
+  .xq-resign { width: 100%; border: 1px solid var(--xq-red); border-radius: var(--ql-game-radius, 8px); padding: 12px; background: var(--ql-bg); }
   .xq-resign .ql-actions { margin-top: 10px; justify-content: flex-end; }
 }
+
+// 棋盘材质主题：把象棋语义色重定向到 --bt-*，外框提供厚度与包角。
+.ql-board-skin .ql-xiangqi {
+  --xq-board: var(--bt-face-tinted, var(--bt-face));
+  --xq-frame: color-mix(in srgb, var(--bt-face-tinted, var(--bt-face)) 80%, var(--bt-edge));
+  --xq-line: var(--bt-line);
+  --xq-face: var(--bt-white);
+  --xq-depth: color-mix(in srgb, var(--bt-depth) 42%, var(--bt-face-tinted, var(--bt-face)));
+  --xq-glint: color-mix(in srgb, var(--bt-metal) 55%, var(--bt-face-tinted, var(--bt-face)));
+}
+.xq-board-wrap {
+  position: relative;
+  padding: 12px 12px 20px;
+  border: 1px solid var(--bt-edge);
+  border-radius: var(--ql-game-radius-lg, 14px);
+  background:
+    radial-gradient(circle at 12% 0%, color-mix(in srgb, var(--bt-geo, var(--bt-accent)) 16%, transparent), transparent 44%),
+    var(--bt-face-tinted, var(--bt-face));
+  box-shadow: 0 5px 0 var(--bt-side), 0 14px 22px var(--bt-shadow);
+}
+.xq-stud { position: absolute; pointer-events: none; }
+.xq-stud--tl { left: 7px; top: 7px; }
+.xq-stud--tr { right: 7px; top: 7px; }
+.xq-stud--bl { left: 7px; bottom: 7px; }
+.xq-stud--br { right: 7px; bottom: 7px; }
+.xq-plaque { position: absolute; left: 50%; bottom: 4px; transform: translateX(-50%); }
 
 // 小屏保留至少 44px 的候选与确认按钮；棋盘只做预选，不以小交点直接提交。
 @media (min-width: 600px) {
   .ql-xiangqi .xq-targets > div { grid-template-columns: repeat(3, minmax(0, 1fr)); }
 }
-.ql-xiangqi.xq-reduced-motion * { animation: none !important; transition: none !important; }
-@media (prefers-reduced-motion: reduce) {
-  .ql-xiangqi * { animation: none !important; transition: none !important; }
+// 桌面端放大棋盘与控制区，宽屏不再沿用手机尺寸。
+@media (min-width: 1024px) {
+  .ql-xiangqi { max-width: 660px; }
+  .ql-xiangqi .xq-loupe { width: 96px; height: 96px; flex-basis: 96px; }
+  .ql-xiangqi .xq-controls { flex-wrap: nowrap; }
+  .ql-xiangqi .xq-controls .ql-point-preview { flex: 1 1 auto; }
+  .ql-xiangqi .xq-controls > .ql-actions { flex: 0 0 auto; }
 }
+@keyframes xq-piece-in { from { opacity: .35; } to { opacity: 1; } }
+@keyframes xq-last-move { from { opacity: .35; transform: scale(.65); } to { opacity: 1; transform: scale(1); } }
+.ql-xiangqi.xq-reduced-motion * { animation: none !important; transition: none !important; }

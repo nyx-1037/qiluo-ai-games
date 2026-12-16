@@ -7,18 +7,19 @@ import type { GameAgent, GameCatalog, GameModel, GameSeat, GameType, MatchPrefer
 import type { SeatControl } from '@/types/lobby'
 import { useGameMatch } from '@/composables/useGameMatch'
 import { useLeaveGuard } from '@/composables/useLeaveGuard'
+import { useSettingsStore } from '@/stores/settings'
 import AgentAvatar from '@/components/game/AgentAvatar.vue'
 import AgentFields from '@/components/game/AgentFields.vue'
 import GameFeedback from '@/components/game/GameFeedback.vue'
 import MatchActivity from '@/components/game/MatchActivity.vue'
 import WerewolfSidebar from '@/components/game/WerewolfSidebar.vue'
-import BoardThemePicker from '@/components/game/BoardThemePicker.vue'
 import DesktopHint from '@/components/game/DesktopHint.vue'
 import GameRulesCard from '@/components/game/GameRulesCard.vue'
 import GameResultOverlay from '@/components/game/GameResultOverlay.vue'
 import ModelActivity from '@/components/game/ModelActivity.vue'
-import { boardThemeStyle } from '@/components/game/boardThemes'
-import { resultOutcome, resultTexts } from '@/components/game/gameResult'
+import BoardThemePicker from '@/components/game/BoardThemePicker.vue'
+import GeoScape, { type GeoScapeVariant } from '@/components/game/GeoScape.vue'
+import { resultOutcome, resultTexts, shouldCelebrate, type ResultOutcome, type ResultSnapshot } from '@/components/game/gameResult'
 import BoardStage from '../BoardStage.vue'
 import { effortOptions, gameNames, isMock, modeNames, textCapabilities, useGameRoute } from '../support'
 import '@/styles/game.scss'
@@ -40,32 +41,72 @@ const immersive = ref(false)
 const fullBusy = ref(false)
 const fullscreenNote = ref('')
 const confirmation = ref<'leave' | 'abandon'>()
-const reducedMotion = ref(false)
+const settingsStore = useSettingsStore()
+const boardTheme = computed({
+  get: () => settingsStore.boardTheme,
+  set: (value) => settingsStore.changeSetting('boardTheme', value),
+})
+const backdropOpacity = computed({
+  get: () => settingsStore.backdropOpacity,
+  set: (value: number) => settingsStore.changeSetting('backdropOpacity', value),
+})
+const reducedMotion = computed({
+  get: () => settingsStore.reducedMotion,
+  set: (value: boolean) => settingsStore.changeSetting('reducedMotion', value),
+})
+const debugMode = computed({
+  get: () => settingsStore.debugMode,
+  set: (value: boolean) => settingsStore.changeSetting('debugMode', value),
+})
+/** 棋盘背景按对局类型切换几何构图；跳棋按变体区分星盘与国际跳棋。 */
+const BACKDROP_VARIANTS: Record<GameType, GeoScapeVariant> = {
+  GOMOKU: 'gomoku', DOUDIZHU: 'doudizhu', AEROPLANE: 'aeroplane', MONOPOLY: 'monopoly',
+  XIANGQI: 'xiangqi', GO: 'go', CHECKERS: 'checkers', WEREWOLF: 'werewolf',
+}
+const backdropVariant = computed<GeoScapeVariant>(() => {
+  const current = match.value
+  if (!current) return 'gomoku'
+  if (current.gameType === 'CHECKERS') return current.state.checkers?.variant === 'INTL' ? 'draughts' : 'checkers'
+  return BACKDROP_VARIANTS[current.gameType] ?? 'gomoku'
+})
 const models = ref<GameModel[]>([])
 const presets = ref<GameAgent[]>([])
 const replaceAgents = ref(false)
 const agents = ref<{ seat: number; agent: GameAgent }[]>([])
 const draft = ref<MatchPreferences>({ mode: 'HYBRID', reasoningEffort: '', thinkingEnabled: false })
-// 棋盘主题与规则卡都是纯展示偏好，只读取公开目录，不参与任何对局裁决。
-const boardTheme = ref(localStorage.getItem('ql-board-theme') ?? 'classic')
+// 规则卡只是展示目录，不参与任何对局裁决。
 const rules = ref<GameCatalog>()
 let rulesController: AbortController | undefined
-const themedGames = ['GOMOKU', 'XIANGQI', 'GO', 'CHECKERS']
-const showThemePicker = computed(() => !!match.value && themedGames.includes(match.value.gameType))
-const boardSurface = computed(() => boardThemeStyle(boardTheme.value))
-// 结算浮层只呈现已确认结果，可关闭；关闭后仍保留页面内的结果面板与回放入口。
-const overlayDismissed = ref(false)
+const celebration = ref<{ key: string; outcome: ResultOutcome; subtitle: string }>()
+let resultSnapshot: ResultSnapshot | undefined
 const eliminatedAcknowledged = ref(false)
-const outcome = computed(() => match.value ? resultOutcome(match.value) : 'draw')
-const resultCopy = computed(() => match.value ? resultTexts(match.value) : { title: '', detail: '' })
-const showOverlay = computed(() => finished.value && !overlayDismissed.value)
-watch(() => match.value?.id, () => { overlayDismissed.value = false; eliminatedAcknowledged.value = false })
-function startAgain() {
-  if (!match.value) return
-  if (isMulti.value) { void router.push({ path: '/game/lobby', query: { game: match.value.gameType } }); return }
-  void router.push(`/game/detail/${match.value.gameType}`)
+const resultCopy = computed(() => match.value && isMulti.value ? resultTexts(match.value) : { title: '', detail: '' })
+const resultLabel = computed(() => {
+  const value = match.value
+  if (!value) return ''
+  if (value.status === 'ABANDONED') return '本局已放弃'
+  return value.result || (value.state.winner < 0 ? '平局，同样精彩' : `${value.seats.find((seat) => seat.seat === value.state.winner)?.name ?? '获胜席位'} 获胜`)
+})
+function observeResult(value = match.value) {
+  const next = value ? { id: value.id, status: value.status, finished: value.status !== 'PLAYING' || value.state.finished } : undefined
+  if (value && next && shouldCelebrate(resultSnapshot, next)) {
+    let outcome: ResultOutcome | null = null
+    if (value.arena === 'MULTI') {
+      if (value.endReason !== 'OPPONENT_LEFT' && value.endReason !== 'ALL_OFFLINE' && value.endReason !== 'MUTUAL_OFFLINE' && value.myOutcome && value.myOutcome !== 'UNFINISHED') {
+        outcome = value.myOutcome === 'WIN' ? 'victory' : value.myOutcome === 'LOSS' ? 'defeat' : 'draw'
+      }
+    } else {
+      outcome = resultOutcome(value.state, value.humanSeat, value.status === 'FINISHED' || value.state.finished)
+    }
+    if (outcome) {
+      const texts = value.arena === 'MULTI' ? resultTexts(value) : undefined
+      celebration.value = { key: `${value.id}:${value.version}`, outcome, subtitle: texts?.detail || value.result || resultLabel.value }
+    }
+  }
+  resultSnapshot = next
 }
-watch(boardTheme, (value) => { localStorage.setItem('ql-board-theme', value) })
+watch(match, observeResult, { flush: 'post' })
+watch(() => match.value?.id, () => { eliminatedAcknowledged.value = false })
 async function loadRules(type: GameType) {
   rulesController?.abort()
   const controller = new AbortController()
@@ -80,19 +121,14 @@ const settingsLoading = ref(false)
 const settingsError = ref('')
 let settingsVersion = 0
 let settingsController: AbortController | undefined
-let media: MediaQueryList | undefined
 let returnFocus: HTMLElement | null = null
+/** 弹窗触发元素：关闭后把焦点还给来源；打开后由 @after-enter 把焦点移入弹窗。 */
+let dialogFocus: HTMLElement | null = null
 let screenGeneration = 0
 let listening = false
 const phases: Record<string, string> = { QUEUED: '等待执行', ANALYZING: '文本模型分析', DECIDING: '决策模型选择', COMPLETED: '回合完成', FALLBACK: '本地策略接管', CANCELLED: '任务已取消' }
 const currentSeat = computed(() => match.value?.seats.find((seat) => seat.seat === match.value?.state.turn))
 const finished = computed(() => !!match.value && (match.value.status !== 'PLAYING' || match.value.state.finished))
-const resultLabel = computed(() => {
-  const value = match.value
-  if (!value) return ''
-  if (value.status === 'ABANDONED') return '本局已放弃'
-  return value.result || (value.state.winner < 0 ? '平局，同样精彩' : `${value.seats.find((seat) => seat.seat === value.state.winner)?.name ?? '获胜席位'} 获胜`)
-})
 const estatePhases: Record<string, string> = { MANAGEMENT: '资产管理', BUILD_REQUESTS: '建造意向', ROLL: '掷骰', JAIL: '出狱选择', PURCHASE: '购买地契', AUCTION: '公开竞拍', TRADE: '交易响应', DEBT: '债务救援', TRANSFER: '抵押继承' }
 const werewolfPhases: Record<string, string> = { NIGHT: '夜晚行动', DISCUSSION: '白天发言', VOTE: '投票放逐', FINISHED: '本局结束' }
 const werewolfSteps: Record<string, string> = { WOLF: '狼人袭击', SEER: '预言家查验', WITCH: '女巫用药' }
@@ -118,8 +154,8 @@ const waitSeat = computed(() => currentSeat.value && currentSeat.value.seat !== 
 const offlineRemaining = (seat: GameSeat): number | null => {
   const limit = match.value?.offlineSeconds ?? 0
   if (seat.online !== false || seat.offlineSince == null || limit <= 0) return null
-  const elapsed = Math.max(0, Math.floor((clockTick.value - seat.offlineSince) / 1000))
-  return Math.max(0, limit - elapsed)
+  const elapsedOffline = Math.max(0, Math.floor((clockTick.value - seat.offlineSince) / 1000))
+  return Math.max(0, limit - elapsedOffline)
 }
 const opponentOfflineSeconds = computed(() => {
   const value = match.value
@@ -249,8 +285,6 @@ const resultRating = computed(() => {
   if (value.myOutcome === 'UNFINISHED') return '本局不计分，可以回放。'
   return ''
 })
-const overlayEyebrow = computed(() => isMulti.value && match.value?.myOutcome === 'UNFINISHED' ? '结算 · 未完成' : '')
-const noCelebrate = computed(() => isMulti.value && match.value?.endReason === 'OPPONENT_LEFT')
 const leaveConsequence = computed(() => {
   if (!isMulti.value) return '已完成动作会保留。离开后不再请求下一 AI 回合，当前在途回合可能完成；可从游戏广场继续。'
   const seconds = match.value?.offlineSeconds ?? 0
@@ -266,6 +300,34 @@ const abandonText = computed(() => {
 })
 const guardActive = computed(() => isMulti.value && !finished.value && !leaving.value)
 const leaveGuard = useLeaveGuard(guardActive)
+/* ---------- 弹窗焦点闭环（D11）：记录触发元素 → 打开后入内 → 关闭后还焦 ---------- */
+function rememberDialogFocus() {
+  const current = document.activeElement
+  if (current instanceof HTMLElement && current !== document.body) dialogFocus = current
+}
+function restoreDialogFocus() {
+  const target = dialogFocus
+  dialogFocus = null
+  void nextTick(() => {
+    if (eligible.value && target?.isConnected) target.focus({ preventScroll: true })
+  })
+}
+/** @after-enter：弹窗已可见且焦点陷阱已激活，优先聚焦首个可聚焦控件，否则聚焦对话框容器。 */
+function focusOpenedDialog() {
+  const dialogs = Array.from(root.value?.querySelectorAll<HTMLElement>('.ql-game-dialog') ?? [])
+  const dialog = dialogs[dialogs.length - 1]
+  if (!dialog) return
+  const focusable = dialog.querySelector<HTMLElement>('button:not([disabled]), [href], input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])')
+  const target = focusable ?? dialog
+  if (target === dialog && !dialog.hasAttribute('tabindex')) dialog.setAttribute('tabindex', '-1')
+  target.focus({ preventScroll: true })
+}
+watch(confirmation, (value, previous) => {
+  if (value && !previous) rememberDialogFocus()
+  else if (!value && previous) restoreDialogFocus()
+}, { flush: 'sync' })
+watch(editor, (value) => { if (value) rememberDialogFocus(); else restoreDialogFocus() }, { flush: 'sync' })
+watch(() => leaveGuard.waiting.value, (value) => { if (value) rememberDialogFocus(); else restoreDialogFocus() }, { flush: 'sync' })
 const settingsHint = computed(() => jobPending.value ? '在途任务结束后可修改' : match.value?.canConfigure === false ? match.value.gameType === 'AEROPLANE' ? '请先完成本次飞机移动' : '请先完成当前移动、拍卖、交易或债务结算' : '回合边界可改模式和搭档，设置期间不创建新 AI 任务')
 const capabilities = computed(() => replaceAgents.value
   ? textCapabilities(models.value, agents.value.map((seat) => seat.agent))
@@ -313,6 +375,8 @@ const hostAgents = ref<GameAgent[]>([])
 const hostAgentId = ref<number | null>(null)
 const hostLoading = ref(false)
 const hostError = ref('')
+// AI 托管弹窗同样遵循「记录触发元素 → 关闭还焦」的焦点契约。
+watch(hostEditor, (value) => { if (value) rememberDialogFocus(); else restoreDialogFocus() }, { flush: 'sync' })
 const hostSelection = computed(() => hostAgents.value.find((agent) => agent.id === hostAgentId.value))
 const hostSwitchBlocked = computed(() => autopilot.value && jobPending.value && match.value?.job?.autopilot === true)
 // 服务端每回合每席位只保留一条任务：被接管取消的托管回合必须手动完成后才能重新开启。
@@ -355,7 +419,6 @@ async function takeOver() {
   const saved = await autopilotToggle(false)
   if (saved) closeAutopilot()
 }
-const mediaChange = () => { reducedMotion.value = media?.matches ?? false }
 function restoreFocus() { if (eligible.value && returnFocus?.isConnected) returnFocus.focus({ preventScroll: true }) }
 function fullChange() {
   const wasFull = full.value
@@ -416,8 +479,6 @@ function activateScreen() {
   leaving.value = false
   if (listening) return
   listening = true
-  media ??= window.matchMedia('(prefers-reduced-motion: reduce)')
-  media.addEventListener('change', mediaChange)
   document.addEventListener('fullscreenchange', fullChange)
   document.addEventListener('keydown', escape)
   document.addEventListener('visibilitychange', settingsVisibility)
@@ -425,17 +486,16 @@ function activateScreen() {
 function settingsVisibility() { if (document.hidden) { closeSettings(); closeAutopilot() } }
 function deactivateScreen() {
   cleanupScreen()
-  media?.removeEventListener('change', mediaChange)
   document.removeEventListener('fullscreenchange', fullChange)
   document.removeEventListener('keydown', escape)
   document.removeEventListener('visibilitychange', settingsVisibility)
   returnFocus = null
   listening = false
 }
-watch(id, () => { cleanupScreen(); fullscreenNote.value = ''; leaving.value = false }, { flush: 'sync' })
+watch(id, () => { cleanupScreen(); fullscreenNote.value = ''; leaving.value = false; celebration.value = undefined; resultSnapshot = undefined }, { flush: 'sync' })
 watch(routeEligible, (value) => { if (!value) cleanupScreen() }, { flush: 'sync' })
 watch(() => match.value?.gameType, (type) => { if (type) void loadRules(type) }, { immediate: true })
-onMounted(() => { activateScreen(); mediaChange() })
+onMounted(() => { activateScreen() })
 onActivated(activateScreen)
 onDeactivated(deactivateScreen)
 onBeforeUnmount(() => { deactivateScreen(); rulesController?.abort() })
@@ -446,9 +506,8 @@ onBeforeUnmount(() => { deactivateScreen(); rulesController?.abort() })
     <main ref="root" class="ql-game-page ql-match-page" :class="{ 'ql-immersive': immersive, 'ql-reduced-motion': reducedMotion || !active }" tabindex="-1">
       <header class="ql-match-toolbar">
         <div class="ql-match-title"><n-button :disabled="submitting" @click="confirmation = 'leave'">← 离开</n-button><div><h1>{{ match ? gameNames[match.gameType] : '恢复对局' }}</h1><span class="ql-muted">{{ subtitle }}</span></div><n-tag v-if="isMock || match?.simulated" size="small" type="warning">模拟 AI</n-tag></div>
-        <div class="ql-actions"><board-theme-picker v-if="showThemePicker" v-model="boardTheme" /><label class="ql-motion-toggle"><n-switch v-model:value="reducedMotion" size="small" aria-label="减少动画" /><span>减少动画</span></label><n-button v-if="match && !isMulti" :type="autopilot ? 'primary' : 'default'" :disabled="finished || humanEliminated || submitting" @click="openAutopilot">{{ autopilot ? `托管中 · ${match.autopilot?.name ?? '本地策略'}` : 'AI 托管' }}</n-button><n-button :loading="fullBusy" @click="toggleFullscreen">{{ full || immersive ? '退出全屏' : '全屏对局' }}</n-button></div>
+        <div class="ql-actions"><div class="ql-motion-toggle"><n-switch v-model:value="reducedMotion" size="small" aria-label="减少动画" /><button type="button" class="ql-motion-text" @click="reducedMotion = !reducedMotion">减少动画</button></div><div class="ql-motion-toggle"><n-switch v-model:value="debugMode" size="small" aria-label="调试模式" /><button type="button" class="ql-motion-text" @click="debugMode = !debugMode">调试模式</button></div><n-button v-if="match && !isMulti" class="ql-host-button" :type="autopilot ? 'primary' : 'default'" :disabled="finished || humanEliminated || submitting" @click="openAutopilot">{{ autopilot ? `托管中 · ${match.autopilot?.name ?? '本地策略'}` : 'AI 托管' }}</n-button><n-button v-if="match && !isMulti" :disabled="!canConfigure" @click="openSettings">回合设置</n-button><n-button v-if="(match?.gameType === 'MONOPOLY' || match?.gameType === 'WEREWOLF') && !finished" type="error" quaternary :disabled="submitting" @click="confirmation = 'abandon'">放弃本局</n-button><n-button :loading="fullBusy" @click="toggleFullscreen">{{ full || immersive ? '退出全屏' : '全屏对局' }}</n-button></div>
       </header>
-      <desktop-hint />
       <n-alert v-if="fullscreenNote" type="info" closable class="ql-feedback" @close="fullscreenNote = ''">{{ fullscreenNote }}</n-alert>
       <n-alert v-if="connectionText" type="warning" :show-icon="false" class="ql-feedback" role="status">{{ connectionText }}</n-alert>
       <n-alert v-if="notice" type="info" closable class="ql-feedback" @close="dismissNotice">{{ notice }}</n-alert>
@@ -467,17 +526,28 @@ onBeforeUnmount(() => { deactivateScreen(); rulesController?.abort() })
           <div class="ql-actions"><n-button type="primary" :disabled="submitting" @click="eliminatedAcknowledged = true">继续观战</n-button><n-button :disabled="submitting" @click="leaveTo('/game/plaza')">离开对局</n-button></div>
         </n-alert>
         <n-alert v-if="autopilot && !isMulti && !finished" type="info" :show-icon="false" class="ql-feedback" title="AI 托管中">
-          {{ match.autopilot?.name ?? '本地策略' }} 只会操作你的席位，权限与手动操作一致，每一步都标记为「托管」；离开对局或隐藏页面后暂停。
+          {{ match.autopilot?.name ?? '本地策略' }} 只会操作你的席位，权限与手动操作一致；离开对局或隐藏页面后暂停。
           <div class="ql-actions"><n-button type="primary" :disabled="submitting" @click="takeOver">立即接管</n-button></div>
         </n-alert>
         <n-alert v-if="!isMulti && match.job?.phase === 'FALLBACK'" type="warning" :show-icon="false" class="ql-feedback">本地策略接管 · {{ match.job.message || '当前模型不可用，规则策略会继续对局。' }}<p v-if="match.job.source">实际来源：{{ match.job.source }}</p></n-alert>
-        <section v-if="finished" class="ql-result ql-panel" aria-live="polite"><div><span class="ql-eyebrow">对局结束</span><h2>{{ isMulti ? resultCopy.title : resultLabel }}</h2><p v-if="isMulti">{{ resultCopy.detail }}</p><p v-if="isMulti && resultRating">{{ resultRating }}</p><p v-if="!isMulti">每一步都已记录。回放可查看公开策略摘要、候选分布与置信度（不是胜率）。</p></div><div class="ql-actions"><template v-if="isMulti"><router-link class="ql-link-button" :to="lobbyChannel">回大厅再匹配</router-link><router-link class="ql-link-button" :to="lobbyChannel">回大厅</router-link><router-link class="ql-link-button" :to="{ path: '/game/history', query: { replay: match.id } }">查看回放</router-link></template><template v-else><router-link class="ql-link-button" :to="{ path: '/game/history', query: { replay: match.id } }">回放与策略摘要</router-link><router-link class="ql-card-start" :to="`/game/detail/${match.gameType}`">再来一局 →</router-link></template></div></section>
-        <div class="ql-match-layout">
-          <div class="ql-board-panel ql-panel" :style="boardSurface"><board-stage :key="match.id" :state="match.state" :seats="match.seats" :human-seat="match.humanSeat" :disabled="!canAct" :busy="submitting" :readonly="finished" :reduced-motion="reducedMotion || !active" @action="act" /><game-rules-card v-if="rules" :title="rules.name" :rules="rules.rules" :rule-version="rules.ruleVersion" :players="rules.players" :duration="rules.duration" /><div class="ql-board-footer"><span class="ql-muted">局面、随机结果与胜负均由服务端确认</span><n-button text :loading="loading" :disabled="submitting" @click="refresh">同步状态</n-button></div></div>
-          <aside class="ql-sidebar-panel ql-panel"><details class="ql-mobile-activity"><summary>对局席位与最近记录 <span>{{ match.moves.length }} 条 ↓</span></summary><werewolf-sidebar v-if="match.gameType === 'WEREWOLF'" :state="match.state" :seats="match.seats" :human-seat="match.humanSeat" :reduced-motion="reducedMotion || !active" /><match-activity v-else :match="match" :elapsed="elapsed" :now="clockTick" /></details><div class="ql-desktop-activity"><werewolf-sidebar v-if="match.gameType === 'WEREWOLF'" :state="match.state" :seats="match.seats" :human-seat="match.humanSeat" :reduced-motion="reducedMotion || !active" /><match-activity v-else :match="match" :elapsed="elapsed" :now="clockTick" /></div><details v-if="!isMulti" class="ql-model-activity"><summary>模型活动与动作来源 <span>↓</span></summary><model-activity :match="match" :elapsed="elapsed" /></details><div v-if="!finished" class="ql-sidebar-footer"><template v-if="!isMulti"><n-button :disabled="!canConfigure" @click="openSettings">回合设置</n-button><p class="ql-muted" role="status">{{ settingsHint }}</p></template><n-button type="error" quaternary :disabled="submitting" @click="confirmation = 'abandon'">{{ isMulti ? '退出对局' : '放弃本局' }}</n-button><p v-if="!isMulti" class="ql-muted">只想暂停？请使用「离开」。</p><p v-else class="ql-muted">站内离开需要确认；直接关闭标签页不会拦截。</p></div></aside>
+        <section v-if="finished" class="ql-result ql-panel" aria-live="polite"><div><span class="ql-eyebrow">{{ isMulti && match.myOutcome === 'UNFINISHED' ? '结算 · 未完成' : '对局结束' }}</span><h2>{{ isMulti ? resultCopy.title : resultLabel }}</h2><p v-if="isMulti">{{ resultCopy.detail }}</p><p v-if="isMulti && resultRating">{{ resultRating }}</p><p v-if="!isMulti">每一步都已记录。回放可查看公开策略摘要、候选分布与置信度（不是胜率）。</p></div><div class="ql-actions"><template v-if="isMulti"><router-link class="ql-link-button" :to="lobbyChannel">回大厅再匹配</router-link><router-link class="ql-link-button" :to="lobbyChannel">回大厅</router-link><router-link class="ql-link-button" :to="{ path: '/game/history', query: { replay: match.id } }">查看回放</router-link></template><template v-else><router-link class="ql-link-button" :to="{ path: '/game/history', query: { replay: match.id } }">回放与策略摘要</router-link><router-link class="ql-card-start" :to="`/game/detail/${match.gameType}`">再来一局 →</router-link></template></div></section>
+        <div class="ql-match-layout" :class="{ 'ql-match-layout--monopoly': match.gameType === 'MONOPOLY', 'ql-match-layout--werewolf': match.gameType === 'WEREWOLF' }">
+          <aside v-if="rules" class="ql-rules-desktop ql-panel"><game-rules-card :catalog="rules" /></aside>
+          <details v-if="rules" class="ql-rules-fold ql-panel"><summary>游戏规则 · {{ rules.name }} <span>展开 ↓</span></summary><game-rules-card :catalog="rules" /></details>
+          <div class="ql-board-panel ql-panel ql-board-skin" :data-board-theme="boardTheme" :data-game="match.gameType">
+            <geo-scape :variant="backdropVariant" />
+            <board-stage :key="match.id" :state="match.state" :seats="match.seats" :human-seat="match.humanSeat" :disabled="!canAct" :busy="submitting" :readonly="finished" :reduced-motion="reducedMotion || !active" :theme="boardTheme" @action="act">
+              <template #activity>
+                <model-activity v-if="!isMulti" :job="match.job" :elapsed="elapsed" :reduced-motion="reducedMotion || !active" :debug="debugMode" :debug-target="root" :can-configure="canConfigure" :match-mode="match.mode" :match-reasoning-effort="match.reasoningEffort" :match-thinking-enabled="match.thinkingEnabled" @configure="openSettings" />
+              </template>
+            </board-stage>
+            <div class="ql-board-footer"><div class="ql-board-theme"><span class="ql-muted">棋盘材质</span><board-theme-picker v-model="boardTheme" size="sm" show-opacity v-model:opacity="backdropOpacity" /></div><span class="ql-muted">局面、随机结果与胜负均由服务端确认</span><n-button text :loading="loading" :disabled="submitting" @click="refresh">同步状态</n-button></div>
+          </div>
+          <aside v-if="match.gameType === 'WEREWOLF'" class="ql-sidebar-panel ql-panel"><details class="ql-mobile-activity"><summary>狼人杀身份与席位 <span>{{ match.seats.length }} 人 ↓</span></summary><werewolf-sidebar :state="match.state" :human-seat="match.humanSeat" :seats="match.seats" :reduced-motion="reducedMotion || !active" /></details><div class="ql-desktop-activity"><werewolf-sidebar :state="match.state" :human-seat="match.humanSeat" :seats="match.seats" :reduced-motion="reducedMotion || !active" /></div></aside>
+          <aside v-else-if="match.gameType !== 'MONOPOLY'" class="ql-sidebar-panel ql-panel"><details class="ql-mobile-activity"><summary>对局席位与最近记录 <span>{{ match.moves.length }} 条 ↓</span></summary><match-activity :match="match" :elapsed="elapsed" :now="clockTick" :reduced-motion="reducedMotion || !active" :debug="debugMode" :debug-target="root" :can-configure="canConfigure" @configure="openSettings" /></details><div class="ql-desktop-activity"><match-activity :match="match" :elapsed="elapsed" :now="clockTick" :reduced-motion="reducedMotion || !active" :debug="debugMode" :debug-target="root" :can-configure="canConfigure" @configure="openSettings" /></div><div v-if="!finished" class="ql-sidebar-footer"><template v-if="!isMulti"><n-button :disabled="!canConfigure" @click="openSettings">回合设置</n-button><p class="ql-muted" role="status">{{ settingsHint }}</p></template><n-button type="error" quaternary :disabled="submitting" @click="confirmation = 'abandon'">{{ isMulti ? '退出对局' : '放弃本局' }}</n-button><p v-if="!isMulti" class="ql-muted">只想暂停？请使用「离开」。</p><p v-else class="ql-muted">站内离开需要确认；直接关闭标签页不会拦截。</p></div></aside>
         </div>
       </template>
-      <n-modal :show="editor" :to="root" preset="card" title="回合边界设置" class="ql-game-dialog" :closable="!submitting" :mask-closable="!submitting" :close-on-esc="!submitting" @update:show="value => { if (!value) closeSettings() }">
+      <n-modal :show="editor" :to="root" :auto-focus="false" preset="card" title="回合边界设置" class="ql-game-dialog" :closable="!submitting" :mask-closable="!submitting" :close-on-esc="!submitting" @after-enter="focusOpenedDialog" @update:show="value => { if (!value) closeSettings() }">
         <game-feedback :loading="settingsLoading" :error="settingsError" @retry="loadSettings" />
         <p>此面板暂停新 AI 任务；保存后使用新配置。不能修改在途任务，当前移动、拍卖、交易或债务结算必须先完成。</p>
         <n-form label-placement="top" :disabled="submitting || settingsLoading" @submit.prevent="saveSettings">
@@ -491,7 +561,7 @@ onBeforeUnmount(() => { deactivateScreen(); rulesController?.abort() })
           <div class="ql-actions ql-end"><n-button :disabled="submitting" @click="closeSettings">取消</n-button><n-button type="primary" attr-type="submit" :loading="submitting" :disabled="!canConfigure || settingsLoading || !!settingsError || !settingsValid">保存回合设置</n-button></div>
         </n-form>
       </n-modal>
-      <n-modal :show="hostEditor" :to="root" preset="card" title="AI 托管" class="ql-game-dialog ql-dialog-small" :closable="!submitting" :mask-closable="!submitting" :close-on-esc="!submitting" @update:show="value => { if (!value) closeAutopilot() }">
+      <n-modal :show="hostEditor" :to="root" :auto-focus="false" preset="card" title="AI 托管" class="ql-game-dialog ql-dialog-small" :closable="!submitting" :mask-closable="!submitting" :close-on-esc="!submitting" @after-enter="focusOpenedDialog" @update:show="value => { if (!value) closeAutopilot() }">
         <p>托管只操作你的人类席位，权限与手动操作一致；代打智能体只使用该席位可见的信息与合法候选，对手席位的配置不受影响。</p>
         <p v-if="autopilot" class="ql-muted">当前由「{{ match?.autopilot?.name ?? '本地策略' }}」代打。你可以更换代打智能体，或立即接管。</p>
         <game-feedback :loading="hostLoading" :error="hostError" @retry="loadHostAgents" />
@@ -509,9 +579,12 @@ onBeforeUnmount(() => { deactivateScreen(); rulesController?.abort() })
           <n-button type="primary" :loading="submitting" :disabled="hostLoading || hostSwitchBlocked || hostCancelled" @click="confirmAutopilot">{{ autopilot ? '更换代打智能体' : '开启托管' }}</n-button>
         </div>
       </n-modal>
-      <game-result-overlay :show="showOverlay" :outcome="outcome" :title="resultCopy.title" :detail="resultCopy.detail" :eyebrow="overlayEyebrow" :again-label="isMulti ? '回大厅再匹配' : '再来一局'" :celebrate="!noCelebrate" :reduced-motion="reducedMotion || !active" @close="overlayDismissed = true" @again="startAgain" />
-      <n-modal :show="!!confirmation" :to="root" preset="card" class="ql-game-dialog ql-dialog-small" :title="confirmation === 'abandon' ? (isMulti ? '确认退出对局？' : '确认放弃本局？') : (isMulti ? '离开对局？' : '暂时离开对局？')" :mask-closable="!submitting" :closable="!submitting" :close-on-esc="!submitting" @update:show="value => { if (!value) confirmation = undefined }"><p>{{ confirmation === 'abandon' ? abandonText : leaveConsequence }}</p><p v-if="error" class="ql-error-text" role="alert">{{ error }}</p><div class="ql-actions ql-end"><n-button :disabled="submitting" @click="confirmation = undefined">留在对局</n-button><n-button :type="confirmation === 'abandon' ? 'error' : 'primary'" :loading="submitting" @click="confirm">{{ confirmation === 'abandon' ? (isMulti ? '确认退出' : '确认放弃') : (isMulti ? '确认离开' : '保存并离开') }}</n-button></div></n-modal>
-      <n-modal :show="leaveGuard.waiting.value" :to="root" preset="card" class="ql-game-dialog ql-dialog-small" title="离开对局？" :closable="false" :mask-closable="false" :close-on-esc="false"><p>{{ leaveConsequence }}</p><div class="ql-actions ql-end"><n-button @click="leaveGuard.confirmLeave(false)">留在对局</n-button><n-button type="primary" @click="leaveGuard.confirmLeave(true)">仍要离开</n-button></div></n-modal>
+      <n-modal :show="!!confirmation" :to="root" :auto-focus="false" preset="card" class="ql-game-dialog ql-dialog-small" :title="confirmation === 'abandon' ? (isMulti ? '确认退出对局？' : '确认放弃本局？') : (isMulti ? '离开对局？' : '暂时离开对局？')" :mask-closable="!submitting" :closable="!submitting" :close-on-esc="!submitting" @after-enter="focusOpenedDialog" @update:show="value => { if (!value) confirmation = undefined }"><p>{{ confirmation === 'abandon' ? abandonText : leaveConsequence }}</p><p v-if="error" class="ql-error-text" role="alert">{{ error }}</p><div class="ql-actions ql-end"><n-button :disabled="submitting" @click="confirmation = undefined">留在对局</n-button><n-button :type="confirmation === 'abandon' ? 'error' : 'primary'" :loading="submitting" @click="confirm">{{ confirmation === 'abandon' ? (isMulti ? '确认退出' : '确认放弃') : (isMulti ? '确认离开' : '保存并离开') }}</n-button></div></n-modal>
+      <n-modal :show="leaveGuard.waiting.value" :to="root" :auto-focus="false" preset="card" class="ql-game-dialog ql-dialog-small" title="离开对局？" :closable="false" :mask-closable="false" :close-on-esc="false" @after-enter="focusOpenedDialog"><p>{{ leaveConsequence }}</p><div class="ql-actions ql-end"><n-button @click="leaveGuard.confirmLeave(false)">留在对局</n-button><n-button type="primary" @click="leaveGuard.confirmLeave(true)">仍要离开</n-button></div></n-modal>
+      <Teleport :to="(full || immersive) && root ? root : 'body'">
+        <game-result-overlay v-if="celebration" :key="celebration.key" :outcome="celebration.outcome" :subtitle="celebration.subtitle" :reduced-motion="reducedMotion || !active" @done="celebration = undefined" />
+      </Teleport>
+      <desktop-hint />
     </main>
   </Teleport>
 </template>

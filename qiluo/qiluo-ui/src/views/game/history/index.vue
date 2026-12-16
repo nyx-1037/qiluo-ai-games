@@ -7,8 +7,10 @@ import type { GameCatalog, GameReplay } from '@/types/game'
 import type { HistoryRow, StatsBucket } from '@/types/lobby'
 import type { HistoryFilterState, HistoryResult } from '@/composables/useHistory'
 import GameFeedback from '@/components/game/GameFeedback.vue'
+import GeoScape from '@/components/game/GeoScape.vue'
 import BoardStage from '../BoardStage.vue'
 import { useHistory } from '@/composables/useHistory'
+import { useSettingsStore } from '@/stores/settings'
 import {
   arenaNames, dateLabel, endReasonNames, eventNames, formatDuration, formatWinRate, matchPlayPath, matchSourceNames,
   outcomeGlyphs, outcomeNames, replayTimeline, signedNumber, statusNames, unratedReasonNames, useDebouncedQuery, useGameRoute,
@@ -17,6 +19,7 @@ import '@/styles/game.scss'
 
 const route = useRoute()
 const router = useRouter()
+const settingsStore = useSettingsStore()
 const { eligible } = useGameRoute()
 const history = useHistory({ eligible })
 const {
@@ -152,6 +155,19 @@ let pageActive = false
 let handledQuery = ''
 const currentFrame = computed(() => replay.value?.frames[frame.value])
 const timeline = computed(() => replay.value ? replayTimeline(replay.value) : [])
+/** 播放按钮文案：播放中显示“播放中”，暂停在中途显示“继续播放”，停在结尾显示“重新播放”。 */
+const playbackLabel = computed(() => {
+  if (autoplay.value) return '播放中'
+  if (timeline.value.length > 1 && frame.value >= timeline.value.length - 1) return '重新播放'
+  return frame.value > 0 ? '继续播放' : '自动播放'
+})
+/** 回放状态：让手动暂停在界面与读屏上都有明确反馈。 */
+const playbackState = computed(() => {
+  if (!timeline.value.length) return ''
+  if (autoplay.value) return '播放中'
+  if (frame.value >= timeline.value.length - 1) return '已到结尾'
+  return frame.value > 0 ? '已暂停' : '待播放'
+})
 const currentEvent = computed(() => timeline.value[frame.value])
 const currentMove = computed(() => currentEvent.value?.move)
 const decisionMap = computed(() => new Map((replay.value?.decisions ?? []).map((decision) => [decision.seq, decision.detail])))
@@ -218,6 +234,17 @@ function togglePlayback() {
   autoplay.value = true
   nextFrame()
 }
+/** 手动暂停：立即停止计时器并保留当前帧，可随时继续或逐步查看。 */
+function pausePlayback() { stopPlayback() }
+/** 回放打开时空格键切换播放/暂停；按钮、滑块与输入控件保持各自键盘语义。 */
+function replayKeydown(event: KeyboardEvent) {
+  if (event.key !== ' ' || event.defaultPrevented || !replayOpen.value) return
+  const target = event.target instanceof Element ? event.target : null
+  if (target?.closest('button, a, input, textarea, select, [role="slider"], [contenteditable="true"]')) return
+  if (replayLoading.value || replayError.value || timeline.value.length < 2) return
+  event.preventDefault()
+  togglePlayback()
+}
 function seek(value: number) {
   stopPlayback()
   frame.value = Math.max(0, Math.min(Math.round(value), Math.max(0, timeline.value.length - 1)))
@@ -280,12 +307,13 @@ async function initialize() {
 watch(eligible, (value) => { if (value) void initialize() })
 onMounted(() => {
   document.addEventListener('visibilitychange', visibility)
+  window.addEventListener('keydown', replayKeydown)
   activate()
   void initialize()
 })
 onActivated(activate)
 onDeactivated(deactivate)
-onBeforeUnmount(() => { deactivate(); document.removeEventListener('visibilitychange', visibility) })
+onBeforeUnmount(() => { deactivate(); document.removeEventListener('visibilitychange', visibility); window.removeEventListener('keydown', replayKeydown) })
 </script>
 
 <template>
@@ -410,7 +438,10 @@ onBeforeUnmount(() => { deactivate(); document.removeEventListener('visibilitych
       <game-feedback :loading="replayLoading" :error="replayError" :empty="!replay?.events.length" empty-text="这场对局暂无可用的回放事件" @retry="retryReplay" />
       <template v-if="replay && currentFrame && currentEvent">
         <div class="ql-replay-meta"><strong>{{ replayGameName || replay.match.gameType }}</strong><span>{{ replay.match.result || '按已保存事件回放，不重新掷骰或调用模型' }}</span><n-tag v-if="replay.match.simulated" size="small" type="warning">模拟对局 / 模拟策略</n-tag></div>
-        <board-stage :key="replay.match.id" :state="currentFrame" :seats="replay.match.seats" :human-seat="replay.match.humanSeat" readonly disabled reduced-motion />
+        <div class="ql-replay-board ql-board-skin" :data-board-theme="settingsStore.boardTheme">
+          <geo-scape variant="history" />
+          <board-stage :key="replay.match.id" :state="currentFrame" :seats="replay.match.seats" :human-seat="replay.match.humanSeat" :theme="settingsStore.boardTheme" readonly disabled reduced-motion />
+        </div>
         <div class="ql-replay-current" aria-live="polite"><strong>事件 {{ currentEvent.seq }}</strong><p>{{ currentMove?.text || (currentEvent.eventType === 'SETTINGS' ? '配置已更新，棋盘保持该事件保存的状态。' : '服务端已保存快照') }}</p><p class="ql-muted">规则 {{ currentEvent.ruleVersion }} · 配置 v{{ currentEvent.configVersion }}</p><p v-if="currentMove" class="ql-muted">席位 {{ currentMove.seat + 1 }} · {{ dateLabel(currentMove.createdAt) }} · 来源 {{ currentMove.source || '未记录' }}</p><p v-if="currentEvent.randomEvent?.diceValues?.length">已保存双骰：{{ currentEvent.randomEvent.diceValues.join(' + ') }} 点</p><p v-else-if="currentEvent.randomEvent?.dice != null">已保存随机结果：骰子 {{ currentEvent.randomEvent.dice }} 点</p></div>
         <section class="ql-panel ql-panel-body ql-decision-panel" aria-label="结束后策略摘要">
           <h3>结束后策略摘要</h3><n-alert type="info" :show-icon="false" class="ql-feedback">仅展示公开摘要、候选选择分布与模型置信度；它们不是胜率，也不是私有思考链。</n-alert>
@@ -422,7 +453,7 @@ onBeforeUnmount(() => { deactivate(); document.removeEventListener('visibilitych
           <details v-if="decisionEvents.length" class="ql-replay-timeline"><summary>全局策略记录 · {{ decisionEvents.length }} 条</summary><ol class="ql-move-list"><li v-for="event in decisionEvents" :key="event.seq"><button type="button" class="ql-timeline-step" @click="seek(event.frameIndex)"><span>事件 {{ event.seq }}</span><span>{{ decisionMap.get(event.seq)?.text?.summary || decisionMap.get(event.seq)?.decision?.summary || '查看候选、置信度或接管原因' }}</span></button></li></ol></details>
         </section>
         <details class="ql-replay-timeline" open><summary>完整事件时间线 · {{ timeline.length }} 条</summary><ol class="ql-move-list"><li v-for="event in timeline" :key="event.seq"><button type="button" class="ql-timeline-step" :class="{ selected: event.frameIndex === frame }" :aria-current="event.frameIndex === frame ? 'step' : undefined" @click="seek(event.frameIndex)"><span class="ql-move-number">{{ event.seq }}</span><span><strong>{{ eventNames[event.eventType] }}</strong><span class="ql-timeline-text">{{ event.move?.text || `配置 v${event.configVersion}` }}</span><span class="ql-muted">{{ event.ruleVersion }} · 配置 v{{ event.configVersion }}</span></span></button></li></ol></details>
-        <div class="ql-replay-controls"><div class="ql-actions ql-between"><span class="mono">事件 {{ frame + 1 }} / {{ timeline.length }}</span><span class="ql-muted">{{ currentFrame.finished ? '终局快照' : `当前席位 ${currentFrame.turn + 1}` }}</span></div><n-slider :value="frame" :min="0" :max="Math.max(0, timeline.length - 1)" :step="1" :tooltip="false" :disabled="timeline.length < 2" aria-label="回放进度" @update:value="seek" /><div class="ql-actions"><n-button :disabled="frame === 0" @click="seek(frame - 1)">上一步</n-button><n-button type="primary" :disabled="timeline.length < 2" @click="togglePlayback">{{ autoplay ? '暂停' : '自动播放' }}</n-button><n-button :disabled="frame >= timeline.length - 1" @click="seek(frame + 1)">下一步</n-button><n-select v-model:value="speed" class="ql-playback-speed" aria-label="回放速度" :options="[{ label: '0.5×', value: 2400 }, { label: '1×', value: 1200 }, { label: '2×', value: 600 }]" /></div></div>
+        <div class="ql-replay-controls"><div class="ql-actions ql-between"><span class="mono">事件 {{ frame + 1 }} / {{ timeline.length }}</span><span class="ql-replay-state" role="status" aria-live="polite"><span class="ql-replay-state__dot" :class="{ playing: autoplay }" aria-hidden="true" />{{ playbackState }} · {{ currentFrame.finished ? '终局快照' : `当前席位 ${currentFrame.turn + 1}` }}</span></div><n-slider :value="frame" :min="0" :max="Math.max(0, timeline.length - 1)" :step="1" :tooltip="false" :disabled="timeline.length < 2" aria-label="回放进度" @update:value="seek" /><div class="ql-actions"><n-button :disabled="frame === 0" @click="seek(frame - 1)">上一步</n-button><n-button type="primary" data-action="play" :disabled="timeline.length < 2 || autoplay" @click="togglePlayback">{{ playbackLabel }}</n-button><n-button data-action="pause" :disabled="!autoplay" @click="pausePlayback">暂停</n-button><n-button :disabled="frame >= timeline.length - 1" @click="seek(frame + 1)">下一步</n-button><n-select v-model:value="speed" class="ql-playback-speed" aria-label="回放速度" :options="[{ label: '0.5×', value: 2400 }, { label: '1×', value: 1200 }, { label: '2×', value: 600 }]" /></div><p class="ql-replay-hint ql-muted">空格键可手动播放 / 暂停；拖动进度或点击时间线会立即暂停自动播放。</p></div>
       </template>
     </n-modal>
 
@@ -438,4 +469,10 @@ onBeforeUnmount(() => { deactivate(); document.removeEventListener('visibilitych
 .ql-history-empty { justify-content: center; margin-top: 12px; }
 .ql-history-error-actions { justify-content: center; margin-top: 8px; }
 .ql-history-pagination { justify-content: center; margin-top: 12px; }
+.ql-replay-state { display: inline-flex; align-items: center; gap: 6px; font-size: 11px; color: var(--ql-text-secondary); }
+.ql-replay-state__dot { width: 7px; height: 7px; border-radius: 50%; background: var(--ql-border); flex: 0 0 7px; }
+.ql-replay-state__dot.playing { background: var(--ql-primary); animation: ql-replay-pulse 1.2s ease-in-out infinite; }
+.ql-replay-hint { margin: 0 !important; font-size: 11px; text-align: center; }
+.ql-reduced-motion .ql-replay-state__dot.playing, html.ql-reduced-motion .ql-replay-state__dot.playing { animation: none; }
+@keyframes ql-replay-pulse { 50% { opacity: .35; } }
 </style>

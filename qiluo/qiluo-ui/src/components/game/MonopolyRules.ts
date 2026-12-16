@@ -127,5 +127,8 @@ export function tilePosition(id: number) {
   return { gridRow: id - 29, gridColumn: 11 }
 }
 
-export const tokenKinds = ['boat', 'tower', 'fox', 'train'] as const
-export const tileIcon = (tile: MonopolyTile) => ({ STREET: 'house', STATION: 'station', UTILITY: 'utility', GO: 'go', JAIL: 'jail', GO_TO_JAIL: 'jail', TAX: 'coins', PARKING: 'park', CHANCE: 'chance', COMMUNITY: 'community' })[tile.kind]
+/** 仅决定棋子/地契的装饰模型；公用事业按固定地块 id 区分电力与供水。 */
+export const tileIcon = (tile: MonopolyTile) => {
+  if (tile.kind === 'UTILITY') return tile.id === 12 ? 'electric' : 'water'
+  return ({ STREET: 'house', STATION: 'station', GO: 'go', JAIL: 'jail', GO_TO_JAIL: 'gojail', TAX: 'coins', PARKING: 'park', CHANCE: 'chance', COMMUNITY: 'community' } as Record<string, string>)[tile.kind] ?? 'utility'
+}

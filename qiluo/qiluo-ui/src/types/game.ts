@@ -274,6 +274,8 @@ export interface WerewolfChatMessage {
   text: string
   seat?: number
   targetSeat?: number
+  /** 可选时间戳；服务端未写入时聊天行不展示时间。 */
+  at?: string
 }
 
 export interface WerewolfPrivateInfo {

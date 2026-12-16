@@ -1,5 +1,10 @@
 // 游戏语义变量继承当前主题；危险色、次级背景与焦点色均来自 global.scss。
 .ql-game-page, .ql-game-dialog {
+  // 游戏空间统一圆角标尺：小控件 6px、面板与按钮 8px、棋盘外框与大容器 14px、标签胶囊 999px。
+  --ql-game-radius-sm: 6px;
+  --ql-game-radius: 8px;
+  --ql-game-radius-lg: 14px;
+  --ql-game-radius-pill: 999px;
   --ql-game-soft: color-mix(in srgb, var(--ql-primary) 7%, var(--ql-bg));
   --ql-game-warm: color-mix(in srgb, var(--ql-warning) 13%, var(--ql-bg));
   --ql-game-line: color-mix(in srgb, var(--ql-text-secondary) 32%, var(--ql-bg));
@@ -55,8 +60,8 @@ html.dark .ql-game-page, html.dark .ql-game-dialog {
 .ql-end { justify-content: flex-end; }
 .ql-section-heading { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 12px; margin-bottom: 16px; }
 .ql-section-heading h2 { display: flex; align-items: center; gap: 8px; }
-.ql-count { display: inline-block; padding: 1px 7px; border-radius: 4px; color: var(--ql-text-secondary); background: var(--ql-bg-muted); font: 12px/1.7 'JetBrains Mono', monospace; vertical-align: middle; }
-.ql-chip { border: 1px solid var(--ql-border); background: var(--ql-bg); border-radius: 4px; padding: 3px 8px; color: var(--ql-text-secondary); font-size: 11px; white-space: nowrap; }
+.ql-count { display: inline-block; padding: 1px 8px; border-radius: var(--ql-game-radius-pill, 999px); color: var(--ql-text-secondary); background: var(--ql-bg-muted); font: 12px/1.7 'JetBrains Mono', monospace; vertical-align: middle; }
+.ql-chip { border: 1px solid var(--ql-border); background: var(--ql-bg); border-radius: var(--ql-game-radius-pill, 999px); padding: 3px 10px; color: var(--ql-text-secondary); font-size: 11px; white-space: nowrap; }
 .ql-link-button, .ql-card-start { display: inline-flex; align-items: center; justify-content: center; gap: 12px; min-height: 44px; padding: 8px 14px; border: 1px solid var(--ql-border); border-radius: 8px; color: var(--ql-text); background: var(--ql-bg); font-size: 13px; }
 .ql-link-button:hover { border-color: var(--ql-primary); color: var(--ql-primary); }
 .ql-card-start { border-color: var(--ql-primary); background: var(--ql-game-soft); color: var(--ql-accent-foreground); }
@@ -64,10 +69,26 @@ html.dark .ql-game-page, html.dark .ql-game-dialog {
 .ql-back, .ql-text-link { display: inline-flex; align-items: center; min-height: 44px; color: var(--ql-primary); font-size: 13px; }
 .ql-search { width: min(100%, 260px); }
 .ql-status-dot { display: inline-block; flex: 0 0 7px; width: 7px; height: 7px; border-radius: 50%; background: var(--ql-success); }
-.ql-plaza-intro { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 24px; padding: 24px; margin-bottom: 20px; background: var(--ql-game-soft); }
-.ql-plaza-intro h2 { font-size: clamp(20px, 3cqi, 28px); margin: 8px 0; letter-spacing: -.5px; }
+.ql-plaza-intro {
+  position: relative;
+  overflow: hidden;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 24px;
+  min-height: 168px;
+  padding: 28px 32px;
+  margin-bottom: 20px;
+  border-radius: var(--ql-game-radius-lg, 14px);
+  background: linear-gradient(115deg, color-mix(in srgb, var(--ql-primary) 9%, var(--ql-bg)) 0%, color-mix(in srgb, var(--ql-primary) 3%, var(--ql-bg)) 48%, color-mix(in srgb, var(--ql-warning) 9%, var(--ql-bg)) 100%);
+}
+.ql-plaza-intro > *:not(.ql-board-scape) { position: relative; z-index: 1; }
+.ql-plaza-intro .ql-board-scape { opacity: .95; }
+.ql-plaza-copy { min-width: 0; max-width: 560px; }
+.ql-plaza-intro h2 { font-size: clamp(22px, 3cqi, 30px); margin: 8px 0; letter-spacing: -.5px; }
 .ql-plaza-intro p { color: var(--ql-text-secondary); font-size: 13px; max-width: 48em; }
-.ql-intro-note { display: flex; align-items: flex-start; gap: 10px; font-size: 13px; }
+.ql-intro-note { display: flex; align-items: flex-start; gap: 10px; font-size: 13px; padding: 12px 16px; border: 1px solid color-mix(in srgb, var(--ql-border) 82%, transparent); border-radius: var(--ql-game-radius, 8px); background: color-mix(in srgb, var(--ql-bg) 84%, transparent); backdrop-filter: blur(6px); }
 .ql-intro-note .ql-status-dot { margin-top: 7px; }
 .ql-intro-note p { margin-top: 4px; font-size: 11px; }
 .ql-resume { padding: 16px; display: grid; gap: 12px; margin-bottom: 24px; }
@@ -75,7 +96,12 @@ html.dark .ql-game-page, html.dark .ql-game-dialog {
 .ql-resume-item { display: flex; flex-wrap: wrap; align-items: center; gap: 12px; min-height: 44px; color: var(--ql-text); padding: 8px 12px; border: 1px solid var(--ql-border); border-radius: 8px; font-size: 12px; }
 .ql-resume-item span:last-child { color: var(--ql-primary); margin-left: auto; }
 .ql-game-grid { display: grid; grid-template-columns: minmax(0, 1fr); gap: 16px; }
-.ql-game-card { overflow: hidden; display: flex; flex-direction: column; transition: border-color .15s; }
+.ql-game-card { overflow: hidden; display: flex; flex-direction: column; transition: border-color .15s, transform .15s; animation: ql-panel-in .28s ease-out both; }
+.ql-game-card:nth-child(2) { animation-delay: 35ms; }
+.ql-game-card:nth-child(3) { animation-delay: 70ms; }
+.ql-game-card:nth-child(4) { animation-delay: 105ms; }
+.ql-game-card:nth-child(5) { animation-delay: 140ms; }
+.ql-game-card:nth-child(6) { animation-delay: 175ms; }
 .ql-game-card:hover { border-color: var(--ql-game-line); }
 .ql-artwork { display: block; width: 100%; height: auto; aspect-ratio: 18 / 11; border-bottom: 1px solid var(--ql-border); }
 .ql-game-card-body { padding: 20px; flex: 1; display: flex; flex-direction: column; }
@@ -109,50 +135,129 @@ html.dark .ql-game-page, html.dark .ql-game-dialog {
 .ql-agent-card { display: flex; flex-direction: column; gap: 16px; }
 .ql-agent-description { color: var(--ql-text-secondary); font-size: 13px; flex: 1; min-height: 48px; }
 .ql-agent-footer { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 8px; border-top: 1px solid var(--ql-border); padding-top: 12px; }
-.ql-game-dialog { container: ql-game / inline-size; width: min(640px, calc(100vw - 24px)) !important; border-radius: 8px !important; max-height: calc(100dvh - 32px); overflow: auto; overscroll-behavior: contain; }
+.ql-game-dialog { container: ql-game / inline-size; width: min(640px, calc(100vw - 24px)) !important; border-radius: var(--ql-game-radius-lg, 14px) !important; max-height: calc(100dvh - 32px); overflow: auto; overscroll-behavior: contain; }
 .ql-game-dialog > .n-card__content { min-width: 0; }
 .ql-dialog-small { width: min(440px, calc(100vw - 24px)) !important; }
 .ql-game-dialog p { margin-bottom: 16px; }
-.ql-error-text { color: var(--ql-danger); }
+.ql-error-text { color: var(--ql-danger); overflow-wrap: anywhere; }
 .ql-match-page { background: var(--ql-bg-body); outline: none; }
-.ql-match-toolbar { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 12px; margin-bottom: 16px; }
+.ql-match-toolbar { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 12px; margin-bottom: 12px; }
 .ql-match-title { display: flex; flex-wrap: wrap; gap: 12px; align-items: center; min-width: 0; }
 .ql-match-title h1 { font-size: 20px; }
 .ql-match-title .ql-muted { font-size: 11px; }
 .ql-motion-toggle { display: inline-flex; align-items: center; gap: 8px; font-size: 12px; min-height: 44px; }
-.ql-turn-banner { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; border: 1px solid var(--ql-border); border-radius: 8px; background: var(--ql-bg); margin-bottom: 16px; padding: 12px 16px; }
+.ql-motion-text { padding: 0; border: 0; background: transparent; color: inherit; font: inherit; cursor: pointer; }
+.ql-turn-banner { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; border: 1px solid var(--ql-border); border-radius: 8px; background: var(--ql-bg); margin-bottom: 8px; padding: 8px 12px; }
 .ql-turn-banner.my-turn { background: var(--ql-game-soft); border-color: var(--ql-primary); }
 .ql-version { margin-left: auto; color: var(--ql-text-secondary); font-size: 11px; }
-.ql-match-layout { display: grid; grid-template-columns: minmax(0, 1fr); gap: 16px; align-items: start; }
+.ql-match-layout { display: grid; grid-template-columns: minmax(0, 1fr); grid-template-areas: 'rules' 'board' 'side'; gap: 16px; align-items: start; }
+.ql-match-layout--monopoly { grid-template-areas: 'rules' 'board'; }
+.ql-match-layout--werewolf .ql-board-panel { padding: 10px; }
+@container ql-game (min-width: 900px) {
+  .ql-match-layout--werewolf .ql-sidebar-panel { position: sticky; top: 16px; }
+}
+.ql-rules-desktop { display: none; grid-area: rules; min-width: 0; }
+.ql-rules-fold { display: block; grid-area: rules; min-width: 0; }
+.ql-rules-fold summary { display: flex; justify-content: space-between; align-items: center; min-height: 48px; padding: 12px 16px; cursor: pointer; font-weight: 600; }
+.ql-rules-fold summary span { color: var(--ql-text-secondary); font-size: 11px; font-weight: 400; }
+.ql-sidebar-panel { grid-area: side; min-width: 0; }
 // 棋盘操作栏依赖粘性定位，父级不可引入新的溢出滚动容器。
-.ql-board-panel { padding: 12px; }
+.ql-board-panel { grid-area: board; padding: 12px; position: relative; }
+.ql-board-panel > *:not(.ql-board-scape) { position: relative; z-index: 1; }
 .ql-board-caption, .ql-board-footer { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 8px; color: var(--ql-text-secondary); font-size: 11px; margin-bottom: 12px; }
 .ql-board-footer { border-top: 1px solid var(--ql-border); padding-top: 8px; margin: 16px 0 0; }
 .ql-board-footer .ql-muted { font-size: 11px; }
-.ql-board-controls { display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap; margin-top: 16px; position: sticky; bottom: 0; z-index: 4; background: var(--ql-bg); padding: 8px 0 max(8px, env(safe-area-inset-bottom)); }
+.ql-board-theme { display: inline-flex; align-items: center; flex-wrap: wrap; gap: 8px; min-width: 0; }
+.ql-board-controls .ql-point-preview { flex: 1 1 240px; }
+// 各游戏棋盘的底色微调：几何背景之上再叠一层对应语义色的柔和渐变。
+.ql-board-panel[data-game='GOMOKU'] { background: linear-gradient(155deg, color-mix(in srgb, var(--ql-warning) 5%, var(--ql-bg)), var(--ql-bg) 62%); }
+.ql-board-panel[data-game='XIANGQI'] { background: linear-gradient(155deg, color-mix(in srgb, var(--ql-danger) 5%, var(--ql-bg)), var(--ql-bg) 62%); }
+.ql-board-panel[data-game='GO'] { background: linear-gradient(155deg, color-mix(in srgb, var(--ql-primary) 5%, var(--ql-bg)), var(--ql-bg) 62%); }
+.ql-board-panel[data-game='CHECKERS'] { background: linear-gradient(155deg, color-mix(in srgb, var(--ql-primary) 5%, var(--ql-bg)), color-mix(in srgb, var(--ql-success) 4%, var(--ql-bg)) 62%, var(--ql-bg)); }
+.ql-board-panel[data-game='AEROPLANE'] { background: linear-gradient(155deg, color-mix(in srgb, var(--ql-primary) 5%, var(--ql-bg)), var(--ql-bg) 62%); }
+.ql-board-panel[data-game='DOUDIZHU'] { background: linear-gradient(155deg, color-mix(in srgb, var(--ql-danger) 4%, var(--ql-bg)), var(--ql-bg) 62%); }
+.ql-board-panel[data-game='MONOPOLY'] { background: linear-gradient(155deg, color-mix(in srgb, var(--ql-success) 5%, var(--ql-bg)), var(--ql-bg) 62%); }
+.ql-board-panel[data-game='WEREWOLF'] { background: linear-gradient(155deg, color-mix(in srgb, var(--ql-primary) 7%, var(--ql-bg)), var(--ql-bg) 62%); }
+.ql-board-controls { display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap; margin-top: 16px; position: sticky; bottom: 0; z-index: 4; background: var(--ql-bg); border: 1px solid var(--ql-border); border-radius: var(--ql-game-radius, 8px); padding: 8px 12px max(8px, env(safe-area-inset-bottom)); }
 .ql-board-controls .ql-muted { font-size: 11px; max-width: 32em; }
 .ql-point-preview { display: flex; align-items: center; gap: 8px; min-width: 0; }
 .ql-point-loupe { width: 64px; height: 64px; flex: 0 0 64px; border: 1px solid var(--ql-border); border-radius: 8px; }
 .ql-gomoku { max-width: 560px; margin: 0 auto; min-width: 0; }
-.ql-gomoku-surface { width: 100%; position: relative; aspect-ratio: 1; }
+.ql-gomoku-frame {
+  position: relative;
+  padding: 12px 12px 20px;
+  border: 1px solid var(--bt-edge);
+  border-radius: var(--ql-game-radius-lg, 14px);
+  background:
+    radial-gradient(circle at 12% 0%, color-mix(in srgb, var(--bt-geo, var(--bt-accent)) 16%, transparent), transparent 46%),
+    radial-gradient(circle at 92% 100%, color-mix(in srgb, var(--bt-geo, var(--bt-accent)) 10%, transparent), transparent 42%),
+    var(--bt-face-tinted, var(--bt-face));
+  box-shadow: 0 6px 0 var(--bt-side), 0 14px 22px var(--bt-shadow);
+}
+.ql-gomoku-stud { position: absolute; pointer-events: none; }
+.ql-gomoku-stud--tl { left: 7px; top: 7px; }
+.ql-gomoku-stud--tr { right: 7px; top: 7px; }
+.ql-gomoku-stud--bl { left: 7px; bottom: 7px; }
+.ql-gomoku-stud--br { right: 7px; bottom: 7px; }
+.ql-gomoku-plaque { position: absolute; left: 50%; bottom: 4px; transform: translateX(-50%); }
+.ql-gomoku-bevel { position: absolute; inset: 0; border-radius: var(--ql-game-radius, 8px); box-shadow: inset 0 0 0 1px var(--bt-line), inset 0 2px 10px var(--bt-inset); pointer-events: none; }
+.ql-gomoku-seats { display: flex; flex-wrap: wrap; align-items: center; justify-content: center; gap: 12px; margin: 8px 0 12px; }
+.ql-gomoku-seat { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; min-width: 0; padding: 6px 8px; border: 1px solid var(--ql-border); border-radius: 8px; background: var(--ql-bg); }
+.ql-gomoku-seat.current { border-color: var(--ql-primary); }
+.ql-gomoku-seat .ql-chibi { --chibi-size: clamp(40px, 8cqi, 56px); }
+.ql-gomoku-seat-meta { display: flex; flex-direction: column; min-width: 0; line-height: 1.25; }
+.ql-gomoku-seat-meta strong { max-width: 110px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 12px; }
+.ql-gomoku-seat-meta small { color: var(--ql-text-secondary); font-size: 10px; white-space: nowrap; }
+.ql-gomoku-vs { color: var(--ql-text-secondary); font: 10px 'JetBrains Mono', monospace; }
+// 窄屏下保持每格约 28px：棋盘在容器内横向滚动，不把交点按钮放大到 44px（避免热区重叠）。
+.ql-gomoku-scroll { overflow-x: auto; overflow-y: hidden; overscroll-behavior-x: contain; scrollbar-width: thin; }
+.ql-gomoku-surface { width: 100%; min-width: 440px; position: relative; aspect-ratio: 1; border-radius: var(--ql-game-radius, 8px); overflow: hidden; }
 .ql-gomoku-svg { width: 100%; display: block; }
 .ql-gomoku-grid { position: absolute; inset: 2.272727%; display: grid; grid-template: repeat(15, 1fr) / repeat(15, 1fr); }
 .ql-intersection { display: grid; place-items: center; position: relative; padding: 0; background: none; border: 0; min-width: 0; min-height: 0; cursor: crosshair; touch-action: manipulation; }
 .ql-intersection:focus-visible { outline-offset: -2px !important; }
-.ql-stone { position: absolute; inset: 8%; border-radius: 50%; border: 1px solid var(--ql-game-line); display: grid; place-items: center; animation: ql-stone-in .16s ease-out; }
-.ql-stone.black { background: var(--ql-game-black); }
-.ql-stone.white { background: var(--ql-game-white); }
+.ql-stone { position: absolute; inset: 8%; border-radius: 50%; border: 1px solid var(--bt-line); display: grid; place-items: center; animation: ql-stone-in .16s ease-out; }
+.ql-stone.black {
+  background: radial-gradient(circle at 34% 28%, color-mix(in srgb, var(--bt-black) 55%, #fff), var(--bt-black) 60%, color-mix(in srgb, var(--bt-black) 68%, #000));
+  border-color: color-mix(in srgb, var(--bt-black) 70%, #000);
+  box-shadow: 0 2px 3px var(--bt-shadow), inset 0 -2px 4px color-mix(in srgb, var(--bt-black) 60%, #000), inset 0 1px 2px rgb(255 255 255 / .25);
+}
+.ql-stone.white {
+  background: radial-gradient(circle at 34% 28%, #fff, color-mix(in srgb, var(--bt-white) 92%, #fff) 58%, color-mix(in srgb, var(--bt-white) 76%, #94a3b8));
+  border-color: var(--bt-line);
+  box-shadow: 0 2px 3px var(--bt-shadow), inset 0 -2px 4px rgb(100 116 139 / .3), inset 0 1px 2px #fff;
+}
 .ql-stone.preview { opacity: .45; }
-.ql-last-move { width: 24%; height: 24%; background: var(--ql-primary); border: 1px solid var(--ql-game-white); border-radius: 1px; }
+.ql-last-move { width: 24%; height: 24%; background: var(--ql-primary); border: 1px solid var(--bt-white); border-radius: 1px; animation: ql-last-stone .45s ease-out; }
+.ql-gomoku-svg polyline { stroke-dasharray: 400; animation: ql-winning-line .35s ease-out; }
 .ql-crosshair { position: absolute; inset: 0; border: 2px solid var(--ql-primary); border-radius: 4px; pointer-events: none; }
-.ql-card-table { container: ql-table / inline-size; background: var(--ql-game-soft); padding: 12px; border: 1px solid var(--ql-border); border-radius: 8px; min-width: 0; }
+.ql-card-table {
+  container: ql-table / inline-size;
+  position: relative;
+  overflow: hidden;
+  background:
+    radial-gradient(circle at 50% 42%, color-mix(in srgb, var(--bt-accent) 12%, transparent), transparent 62%),
+    radial-gradient(circle at 50% 50%, transparent 0 34%, color-mix(in srgb, var(--bt-line) 8%, transparent) 34% 34.4%, transparent 34.4%),
+    var(--bt-face-tinted, var(--bt-face));
+  padding: 12px;
+  border: 1px solid var(--bt-edge);
+  border-radius: var(--ql-game-radius-lg, 14px);
+  box-shadow: 0 5px 0 var(--bt-side), 0 14px 22px var(--bt-shadow), inset 0 2px 10px var(--bt-inset);
+  min-width: 0;
+}
+.ql-card-table > *:not(.ql-board-scape):not(.ql-card-actions) { position: relative; z-index: 1; }
 .ql-table-opponents { display: flex; justify-content: space-between; gap: 8px; }
-.ql-table-seat { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; min-width: 0; max-width: 49%; padding: 8px; background: var(--ql-bg); border: 1px solid var(--ql-border); border-radius: 8px; }
-.ql-table-seat > div { min-width: 0; }
-.ql-table-seat strong { display: block; max-width: 130px; font-size: 12px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.ql-table-seat p { font-size: 11px; color: var(--ql-text-secondary); }
+.ql-table-seat { display: flex; flex-direction: column; gap: 8px; min-width: 0; max-width: 49%; padding: 8px; background: var(--ql-bg); border: 1px solid var(--ql-border); border-radius: 8px; }
+.ql-seat-head { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; min-width: 0; }
+.ql-seat-head > .ql-chibi { --chibi-size: clamp(40px, 10cqi, 56px); }
+.ql-seat-meta { min-width: 0; }
+.ql-seat-meta strong { display: block; max-width: 130px; font-size: 12px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ql-seat-meta p { font-size: 11px; color: var(--ql-text-secondary); }
 .ql-table-seat.current { border-color: var(--ql-primary); }
-.ql-seat-turn { font-size: 10px; color: var(--ql-primary); }
+.ql-seat-turn { margin-left: auto; font-size: 10px; color: var(--ql-primary); white-space: nowrap; }
+.ql-seat-hand { display: flex; align-items: flex-end; justify-content: center; padding: 4px 6px 8px; border: 1px solid var(--ql-border); border-radius: var(--ql-game-radius-sm, 6px); background: var(--ql-game-soft); }
+.ql-seat-hand .ql-playing-card { width: 20px; height: 28px; margin-left: -14px; transform-origin: 50% 100%; filter: drop-shadow(0 1px 1px rgb(15 23 42 / .18)); animation: ql-seat-back-in .2s ease-out both; }
+.ql-seat-hand .ql-playing-card:first-child { margin-left: 0; }
 .ql-table-center { padding: 16px 0; min-height: 214px; }
 .ql-bottom-cards { display: flex; justify-content: center; align-items: center; gap: 12px; }
 .ql-mini-hand { display: flex; gap: 3px; }
@@ -163,34 +268,91 @@ html.dark .ql-game-page, html.dark .ql-game-dialog {
 .ql-played-area p { color: var(--ql-text-secondary); font-size: 11px; margin-bottom: 8px; }
 .ql-played-cards { display: flex; max-width: 100%; padding-right: 24px; overflow-x: auto; animation: ql-cards-in .2s ease-out; }
 .ql-played-cards .ql-playing-card { width: 44px; height: 62px; margin-right: -24px; }
-.ql-table-emblem { display: grid; place-items: center; width: 44px; height: 44px; border: 1px solid var(--ql-game-line); border-radius: 8px; font: 28px Georgia, serif; color: var(--ql-game-line); margin-bottom: 8px; transform: rotate(-8deg); }
+.ql-table-emblem {
+  display: grid; place-items: center; width: 44px; height: 44px;
+  border: 1px solid color-mix(in srgb, var(--bt-metal-dark) 70%, transparent);
+  border-radius: 50%;
+  background: radial-gradient(circle at 32% 28%, color-mix(in srgb, var(--bt-metal) 45%, var(--bt-face)), var(--bt-face) 62%, var(--bt-edge));
+  box-shadow: inset 0 1px 0 rgb(255 255 255 / .3), 0 2px 4px var(--bt-shadow);
+  font: 28px Georgia, serif; color: var(--bt-accent); margin-bottom: 8px; transform: rotate(-8deg);
+}
 .ql-hand-heading { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; font-size: 12px; margin-bottom: 4px; }
 .ql-hand-heading .n-button { margin-left: auto; }
-.ql-hand-scroll { overflow-x: auto; overscroll-behavior-x: contain; padding: 18px 0 8px; scrollbar-width: thin; }
-.ql-hand { display: grid; grid-template-columns: repeat(var(--ql-hand-count), minmax(14px, 1fr)); min-width: calc(var(--ql-hand-count) * 14px + 54px); padding-right: 54px; min-height: 100px; }
-.ql-hand-card { padding: 0; border: 0; position: relative; width: 68px; height: 96px; border-radius: 6px; background: none; cursor: pointer; transition: transform .15s; touch-action: pan-x pan-y; user-select: none; }
-.ql-hand-card > .ql-playing-card { animation: ql-cards-in .22s ease-out; }
-.ql-hand-card.selected { transform: translateY(-14px); }
+.ql-player-seat { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; min-width: 0; padding-right: 8px; border-right: 1px solid var(--ql-border); }
+.ql-player-seat .ql-chibi { --chibi-size: clamp(38px, 7cqi, 48px); }
+.ql-player-seat.current .ql-player-meta strong { color: var(--ql-primary); }
+.ql-player-meta { display: flex; flex-direction: column; min-width: 0; line-height: 1.25; }
+.ql-player-meta strong { max-width: 108px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 12px; }
+.ql-player-meta small { color: var(--ql-text-secondary); font-size: 10px; white-space: nowrap; }
+.ql-hand-alignment { display: inline-flex; align-items: center; gap: 2px; padding: 2px; border: 1px solid var(--ql-border); border-radius: var(--ql-game-radius, 8px); background: var(--ql-bg); }
+.ql-hand-alignment button { min-height: 28px; padding: 2px 8px; border: 0; border-radius: var(--ql-game-radius-sm, 6px); color: var(--ql-text-secondary); background: transparent; cursor: pointer; }
+.ql-hand-alignment button[aria-pressed="true"] { color: var(--ql-primary); background: var(--ql-game-soft); }
+.ql-hand-scroll { overflow-x: auto; overscroll-behavior-x: contain; padding: 36px 24px 8px; scrollbar-width: thin; }
+.ql-hand { display: flex; justify-content: center; width: max-content; min-width: 100%; min-height: 100px; }
+.ql-hand--left { justify-content: flex-start; }
+.ql-hand--center { justify-content: center; }
+.ql-hand--right { justify-content: flex-end; }
+.ql-hand-card { --ql-shift: 0px; --ql-lift: 0px; --ql-scale: 1; --ql-flip-x: 0px; --ql-flip-y: 0px; --ql-flip-scale: 1; flex: 0 0 68px; margin-left: -40px; padding: 0; border: 0; position: relative; z-index: 1; width: 68px; height: 96px; border-radius: 6px; background: none; cursor: pointer; transform: translate(var(--ql-shift), var(--ql-lift)) translate(var(--ql-flip-x), var(--ql-flip-y)) scale(var(--ql-scale)) scale(var(--ql-flip-scale)); transition: transform .2s cubic-bezier(.2, .8, .25, 1.06), filter .2s ease; touch-action: pan-x pan-y; user-select: none; }
+.ql-hand-card:first-child { margin-left: 0; }
+.ql-hand.dealing .ql-hand-card > .ql-playing-card { animation: ql-cards-in .22s ease-out both; animation-delay: calc(var(--ql-deal-index, 0) * 40ms); }
+.ql-hand-card.selected { --ql-lift: -14px; z-index: 2; }
 .ql-hand-card.selected::after { content: ''; position: absolute; inset: 0; border: 2px solid var(--ql-primary); border-radius: 6px; pointer-events: none; }
 .ql-card-check { display: none; position: absolute; top: -11px; left: 2px; color: var(--ql-primary); font-size: 10px; }
 .ql-hand-card.selected .ql-card-check { display: block; }
-.ql-hand-scroll.expanded .ql-hand { display: grid; grid-template-columns: repeat(auto-fill, minmax(56px, 1fr)); gap: 18px 6px; min-width: 0; padding: 0 4px; }
+@media (hover: hover) {
+  .ql-hand-card:hover { --ql-lift: -18px; --ql-scale: 1.06; z-index: 6; filter: drop-shadow(0 10px 12px rgb(15 23 42 / .28)); }
+  .ql-hand-card.selected:hover { --ql-lift: -24px; }
+  .ql-hand-card:has(~ .ql-hand-card:hover) { --ql-shift: -18px; }
+  .ql-hand-card:hover ~ .ql-hand-card { --ql-shift: 18px; }
+}
+.ql-hand-card:focus-visible { --ql-lift: -18px; --ql-scale: 1.06; z-index: 6; filter: drop-shadow(0 10px 12px rgb(15 23 42 / .28)); }
+.ql-hand-card.selected:focus-visible { --ql-lift: -24px; }
+.ql-hand-scroll.expanded { padding-top: 12px; }
+.ql-hand-scroll.expanded .ql-hand { display: grid; grid-template-columns: repeat(auto-fill, minmax(56px, 1fr)); gap: 18px 6px; width: auto; min-width: 0; padding: 0 4px; }
 .ql-hand-scroll.expanded .ql-hand-card, .ql-hand-scroll.expanded .ql-playing-card { width: 56px; height: 80px; }
+.ql-hand-scroll.expanded .ql-hand-card { --ql-shift: 0px; margin-left: 0; }
+.ql-hand-scroll.expanded .ql-hand-card:hover, .ql-hand-scroll.expanded .ql-hand-card:focus-visible { --ql-lift: 0px; --ql-scale: 1.04; }
+.ql-hand-scroll.expanded .ql-hand-card.selected:hover, .ql-hand-scroll.expanded .ql-hand-card.selected:focus-visible { --ql-lift: -14px; }
+.ql-hand-scroll.is-flipping { overflow-x: auto; overflow-y: hidden; transition: height .34s cubic-bezier(.6, 0, .86, .42); }
+.ql-hand-scroll.is-flipping.is-expanding { transition-timing-function: cubic-bezier(.16, .84, .28, 1); }
+.ql-hand-scroll.is-flipping .ql-hand-card { pointer-events: none; will-change: transform; transition: transform .34s cubic-bezier(.22, .8, .24, 1), filter .2s ease; }
+.ql-hand-scroll.is-flipping.is-flip-prep .ql-hand-card { transition: none; }
 .ql-selection-note { min-height: 38px; display: flex; align-items: center; justify-content: center; font-size: 11px; color: var(--ql-text-secondary); text-align: center; }
-.ql-card-actions { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 6px; position: sticky; bottom: 0; z-index: 4; background: var(--ql-bg); border-radius: 8px; padding: 6px 0 max(6px, env(safe-area-inset-bottom)); }
+.ql-card-actions { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 6px; position: sticky; bottom: 0; z-index: 4; background: var(--ql-bg); border: 1px solid var(--ql-border); border-radius: var(--ql-game-radius, 8px); padding: 6px 8px max(6px, env(safe-area-inset-bottom)); }
 .ql-card-actions .n-button { padding: 0 8px; }
 .ql-flight { max-width: 540px; margin: auto; min-width: 0; }
+.ql-flight-frame {
+  position: relative;
+  padding: 12px 12px 20px;
+  border: 1px solid var(--bt-edge);
+  border-radius: var(--ql-game-radius-lg, 14px);
+  background:
+    radial-gradient(circle at 12% 0%, color-mix(in srgb, var(--bt-geo, var(--bt-accent)) 15%, transparent), transparent 44%),
+    var(--bt-face-tinted, var(--bt-face));
+  box-shadow: 0 6px 0 var(--bt-side), 0 14px 22px var(--bt-shadow);
+}
+.ql-flight-ring { fill: none; stroke: color-mix(in srgb, var(--bt-line) 22%, transparent); stroke-width: 1; stroke-dasharray: 3 5; }
+.ql-flight-decor { fill: color-mix(in srgb, var(--bt-geo, var(--bt-accent)) 7%, transparent); }
 .ql-flight-map { width: 100%; display: block; }
-.ql-plane { transition: transform .11s linear; cursor: pointer; }
-.ql-flight-legend { display: flex; flex-wrap: wrap; gap: 8px 16px; margin-top: 12px; font-size: 11px; }
-.ql-flight-legend span { display: flex; align-items: center; gap: 6px; min-width: 0; overflow-wrap: anywhere; }
-.ql-flight-legend i { width: 7px; height: 7px; flex: 0 0 7px; border-radius: 2px; }
+.ql-flight-stud { position: absolute; pointer-events: none; }
+.ql-flight-stud--tl { left: 7px; top: 7px; }
+.ql-flight-stud--tr { right: 7px; top: 7px; }
+.ql-flight-stud--bl { left: 7px; bottom: 7px; }
+.ql-flight-stud--br { right: 7px; bottom: 7px; }
+.ql-flight-plaque { position: absolute; left: 50%; bottom: 4px; transform: translateX(-50%); }
+.ql-plane { transition: transform .11s linear; cursor: pointer; filter: drop-shadow(0 2px 2px var(--bt-shadow)); }
+.ql-flight-legend { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; margin-top: 12px; font-size: 11px; }
+.ql-flight-seat { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; min-width: 0; padding: 6px 8px; border: 1px solid var(--ql-border); border-radius: 8px; background: var(--ql-bg); }
+.ql-flight-seat.current { border-color: var(--ql-primary); }
+.ql-flight-seat .ql-chibi { --chibi-size: clamp(38px, 6cqi, 48px); }
+.ql-flight-seat-meta { display: flex; flex-direction: column; min-width: 0; gap: 1px; }
+.ql-flight-seat-meta strong { display: flex; align-items: center; gap: 5px; font-size: 11px; overflow-wrap: anywhere; }
+.ql-flight-seat-meta i { width: 7px; height: 7px; flex: 0 0 7px; border-radius: 2px; }
+.ql-flight-seat-meta small { color: var(--ql-text-secondary); font-size: 10px; overflow-wrap: anywhere; }
 .ql-flight-feedback { background: var(--ql-game-soft); color: var(--ql-text); font-size: 12px; padding: 8px 12px; border-radius: 8px; margin-top: 12px !important; }
 .ql-flight-status { display: flex; flex-wrap: wrap; align-items: center; gap: 12px; margin: 16px 0; }
 .ql-flight-status .n-button { margin-left: auto; }
 .ql-flight-status .ql-muted { font-size: 11px; }
-.ql-dice { width: 48px; height: 48px; flex-shrink: 0; }
-.ql-dice.rolling { animation: ql-dice-roll .15s ease 3; }
 .ql-plane-options { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
 .ql-plane-option { padding: 8px; min-height: 48px; border: 1px solid var(--ql-game-line); background: var(--ql-bg); border-radius: 8px; color: var(--ql-text); text-align: left; cursor: pointer; }
 .ql-plane-option strong, .ql-plane-option span { display: block; font-size: 12px; }
@@ -203,16 +365,17 @@ html.dark .ql-game-page, html.dark .ql-game-dialog {
 .ql-activity-block { padding: 16px; border-bottom: 1px solid var(--ql-border); }
 .ql-activity-block > h3 { margin-bottom: 12px; }
 .ql-activity-block > p { color: var(--ql-text-secondary); font-size: 12px; }
-.ql-participant { display: flex; align-items: center; gap: 8px; padding: 8px 0; }
+.ql-participant { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; padding: 8px 0; }
+.ql-participant .ql-chibi { --chibi-size: clamp(40px, 4.5cqi, 48px); }
 .ql-participant > div { flex: 1; min-width: 0; }
 .ql-participant strong { font-size: 12px; overflow-wrap: anywhere; }
 .ql-participant p { color: var(--ql-text-secondary); font-size: 11px; }
 .ql-participant.current strong { color: var(--ql-primary); }
 .ql-job-status { display: flex; align-items: center; gap: 8px; margin-bottom: 8px; font-size: 12px; }
 .ql-job-status .mono { margin-left: auto; }
-.ql-source { font-size: 10px; margin-top: 12px; padding: 6px 8px; background: var(--ql-bg-muted); border-radius: 4px; color: var(--ql-text-secondary); overflow-wrap: anywhere; }
+.ql-source { font-size: 10px; margin-top: 12px; padding: 6px 8px; background: var(--ql-bg-muted); border-radius: var(--ql-game-radius-sm, 6px); color: var(--ql-text-secondary); overflow-wrap: anywhere; }
 .ql-move-list { list-style: none; margin: 0; padding: 0; max-height: 320px; overflow-y: auto; overscroll-behavior: contain; }
-.ql-move-list li { display: flex; gap: 10px; padding: 12px 0; border-bottom: 1px solid var(--ql-border); }
+.ql-move-list li { display: flex; gap: 10px; padding: 12px 0; border-bottom: 1px solid var(--ql-border); animation: ql-activity-in .18s ease-out; }
 .ql-move-list li > div { min-width: 0; }
 .ql-move-number { color: var(--ql-text-secondary); font-size: 10px; padding-top: 3px; }
 .ql-move-list strong { font-size: 12px; }
@@ -235,9 +398,11 @@ html.dark .ql-game-page, html.dark .ql-game-dialog {
 .ql-truncate { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; max-width: min(100%, 260px); }
 .ql-filter-select { max-width: 180px; }
 .ql-replay-dialog { width: min(860px, calc(100vw - 24px)) !important; }
+.ql-replay-board { position: relative; overflow: hidden; padding: 12px; border: 1px solid var(--ql-border); border-radius: var(--ql-game-radius-lg, 14px); background: var(--ql-bg); }
+.ql-replay-board > *:not(.ql-board-scape) { position: relative; z-index: 1; }
 .ql-replay-meta { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 8px; margin-bottom: 16px; }
 .ql-replay-meta span { font-size: 12px; color: var(--ql-text-secondary); }
-.ql-replay-current { margin: 16px 0; border-left: 3px solid var(--ql-primary); background: var(--ql-game-soft); border-radius: 4px; padding: 12px; }
+.ql-replay-current { margin: 16px 0; border-left: 3px solid var(--ql-primary); background: var(--ql-game-soft); border-radius: var(--ql-game-radius, 8px); padding: 12px; }
 .ql-replay-current p { margin: 4px 0 !important; }
 .ql-replay-timeline summary { cursor: pointer; min-height: 44px; padding: 10px 0; font-weight: 600; }
 .ql-replay-timeline .ql-move-list { max-height: 220px; }
@@ -259,7 +424,7 @@ html.dark .ql-game-page, html.dark .ql-game-dialog {
 .ql-probabilities li { display: grid; grid-template-columns: minmax(2em, auto) minmax(0, 1fr) 4.5em; align-items: center; gap: 8px; font-size: 12px; }
 .ql-probabilities li > span { overflow-wrap: anywhere; }
 .ql-probabilities li > span:last-child { text-align: right; font-variant-numeric: tabular-nums; }
-.ql-probabilities progress { appearance: none; width: 100%; height: 8px; border: 0; border-radius: 4px; overflow: hidden; background: var(--ql-bg-muted); color: var(--ql-primary); }
+.ql-probabilities progress { appearance: none; width: 100%; height: 8px; border: 0; border-radius: var(--ql-game-radius-pill, 999px); overflow: hidden; background: var(--ql-bg-muted); color: var(--ql-primary); }
 .ql-probabilities progress::-webkit-progress-bar { background: var(--ql-bg-muted); }
 .ql-probabilities progress::-webkit-progress-value { background: var(--ql-primary); }
 .ql-probabilities progress::-moz-progress-bar { background: var(--ql-primary); }
@@ -275,7 +440,7 @@ html.dark .ql-game-page, html.dark .ql-game-dialog {
 .ql-data-table tbody tr:hover { background: var(--ql-game-soft); }
 .ql-model-mobile { display: grid; gap: 12px; }
 .ql-model-desktop { display: none; }
-.ql-call-message { font-size: 11px; color: var(--ql-text-secondary); margin-top: 4px !important; }
+.ql-call-message { font-size: 11px; color: var(--ql-text-secondary); margin-top: 4px !important; overflow-wrap: anywhere; }
 .ql-call-record { padding: 16px 0; }
 .ql-call-details { display: grid; grid-template-columns: minmax(0, 1fr); gap: 12px; margin: 0; }
 .ql-call-details > div { min-width: 0; }
@@ -294,23 +459,58 @@ html.dark .ql-game-page, html.dark .ql-game-dialog {
   .ql-plane-options { grid-template-columns: repeat(4, minmax(0, 1fr)); }
   .ql-model-mobile { display: none; }
   .ql-model-desktop { display: block; }
+  .ql-flight-legend { grid-template-columns: repeat(4, minmax(0, 1fr)); }
 }
 @container ql-game (min-width: 900px) {
   .ql-game-grid { grid-template-columns: repeat(3, minmax(0, 1fr)); }
   .ql-detail-layout { grid-template-columns: minmax(240px, .85fr) minmax(0, 1.8fr); }
   .ql-rules { position: sticky; top: 16px; }
-  .ql-match-layout { grid-template-columns: minmax(0, 1fr) 280px; }
+  .ql-match-layout { grid-template-columns: minmax(0, 1fr) 280px; grid-template-areas: 'rules rules' 'board side'; }
+  .ql-match-layout--monopoly { grid-template-columns: minmax(0, 1fr); grid-template-areas: 'rules' 'board'; }
   .ql-mobile-activity { display: none; }
   .ql-desktop-activity { display: block; }
   .ql-metric-grid { grid-template-columns: repeat(4, minmax(0, 1fr)); }
   .ql-admin-layout { grid-template-columns: minmax(0, 1fr) 300px; }
 }
+// 三栏需要保留足够棋盘宽度，1360px 前规则卡折叠在棋盘上方。
+@container ql-game (min-width: 1360px) {
+  .ql-match-layout { grid-template-columns: 240px minmax(0, 1fr) 280px; grid-template-areas: 'rules board side'; }
+  .ql-match-layout--monopoly { grid-template-columns: minmax(0, 1fr); grid-template-areas: 'rules' 'board'; }
+  .ql-rules-desktop { display: block; position: sticky; top: 16px; }
+  .ql-rules-fold { display: none; }
+  .ql-match-layout--monopoly .ql-rules-desktop { display: none; }
+  .ql-match-layout--monopoly .ql-rules-fold { display: block; }
+}
+// 大富翁棋盘最小 768px 且指挥台常驻 320px；只有超宽容器才把规则卡放到棋盘左侧。
+@container ql-game (min-width: 1400px) {
+  .ql-match-layout--monopoly { grid-template-columns: 220px minmax(0, 1fr); grid-template-areas: 'rules board'; }
+  .ql-match-layout--monopoly .ql-rules-desktop { display: block; position: sticky; top: 16px; }
+  .ql-match-layout--monopoly .ql-rules-fold { display: none; }
+}
+// 桌面端放大棋牌：宽屏不再把棋盘锁在 540–620px 的手机尺寸。
+@container ql-game (min-width: 700px) {
+  .ql-gomoku { max-width: min(100%, 720px); }
+  .ql-flight { max-width: min(100%, 700px); }
+  .ql-card-table { width: 100%; max-width: 1180px; margin-inline: auto; }
+  .ql-table-center { min-height: 280px; }
+  .ql-table-seat { min-width: 200px; }
+  .ql-table-opponents { gap: 16px; }
+}
+// 大富翁使用棋盘内指挥台，页面层不再渲染右侧活动栏。
+.desktop-hint-list { margin: 0 0 18px; padding-left: 20px; font-size: 13px; line-height: 1.8; }
+.desktop-hint-list li + li { margin-top: 4px; }
 @container ql-table (min-width: 500px) {
   .ql-table-center { min-height: 250px; }
   .ql-table-seat { min-width: 150px; }
-  .ql-table-seat strong { font-size: 14px; }
+  .ql-seat-meta strong { font-size: 14px; }
+  .ql-seat-hand { padding: 5px 8px 9px; }
+  .ql-seat-hand .ql-playing-card { width: 22px; height: 31px; margin-left: -15px; }
   .ql-card-actions { max-width: 420px; margin: 0 auto; }
   .ql-played-cards .ql-playing-card { width: 56px; height: 80px; margin-right: -24px; }
+}
+@container ql-table (max-width: 420px) {
+  .ql-seat-turn { width: 8px; height: 8px; flex: 0 0 8px; margin-left: auto; padding: 0; overflow: hidden; border-radius: 50%; background: var(--ql-primary); color: transparent; font-size: 0; }
+  .ql-seat-hand .ql-playing-card { margin-left: -15px; }
 }
 @container ql-game (max-width: 360px) {
   .ql-board-panel, .ql-card-table { padding: 8px; }
@@ -319,6 +519,11 @@ html.dark .ql-game-page, html.dark .ql-game-dialog {
   .ql-start-bar > .n-button { width: 100%; }
   .ql-bottom-cards { gap: 8px; }
   .ql-game-dialog .n-card__content { padding: 0 12px 12px; }
+  .ql-gomoku-seats { gap: 6px; }
+  .ql-gomoku-seat { padding: 4px; gap: 6px; }
+  .ql-gomoku-seat-meta small { display: none; }
+  .ql-flight-seat { padding: 4px; gap: 6px; }
+  .ql-flight-seat-meta small { display: none; }
 }
 @media (min-width: 768px) and (pointer: fine) {
   .ql-game-page { padding: 16px; }
@@ -328,7 +533,72 @@ html.dark .ql-game-page, html.dark .ql-game-dialog {
 }
 @media (pointer: coarse) {
   .ql-game-page .n-button, .ql-game-dialog .n-button, .ql-link-button, .ql-card-start { min-height: 44px; }
-  .ql-avatar-choice { min-width: 44px; min-height: 44px; }
+  .ql-avatar-choice, .ql-hand-alignment button { min-width: 44px; min-height: 44px; }
+}
+/* ---------- 对局页工具栏单行与棋盘首屏约束（D9/D10） ---------- */
+// 容器 ≥700px：工具栏单行、标题块可收缩、副标题/托管名省略号，整体高度 ≤64px。
+@container ql-game (min-width: 700px) {
+  .ql-match-toolbar { flex-wrap: nowrap; gap: 8px; margin-bottom: 8px; }
+  .ql-match-title { flex: 1 1 auto; flex-wrap: nowrap; gap: 8px; overflow: hidden; }
+  .ql-match-title > div { flex: 1 1 auto; min-width: 0; }
+  .ql-match-title h1 { font-size: 18px; line-height: 1.3; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .ql-match-title .ql-muted { display: block; line-height: 1.5; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .ql-match-title > .n-button, .ql-match-title > .n-tag { flex: 0 0 auto; }
+  .ql-match-toolbar .ql-actions { flex: 0 0 auto; flex-wrap: nowrap; }
+  .ql-host-button { max-width: 180px; }
+  .ql-host-button .n-button__content { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  // 宽容器下不再强制 28px/交点；窄屏（≤700px）仍由 Go.scss 的内部横向滚动保证热区。
+  .ql-match-page .go-surface { min-width: 0; }
+}
+// 按可用高度收紧棋盘周边的间距，避免工具栏与确认区在小视口里被挤走。
+.ql-match-page .ql-board-caption { margin-bottom: 6px; }
+.ql-match-page .ql-board-controls { margin-top: 8px; }
+.ql-match-page .xq-loupe { width: 72px; height: 72px; flex-basis: 72px; }
+.ql-match-page .xq-status { padding: 6px 10px; }
+.ql-match-page .xq-seat { padding: 4px; }
+.ql-match-page .xq-controls { padding-top: 6px; padding-bottom: 6px; }
+// 跳棋在窄容器下进度条保持两列并收紧状态区；操作区单行避免把棋盘压得过小。
+.ql-match-page .ql-checkers-caption { flex-wrap: nowrap; align-items: center; }
+.ql-match-page .ql-checkers-caption > div { flex: 1 1 auto; flex-wrap: nowrap; min-width: 0; }
+.ql-match-page .ql-checkers-caption > div > span { min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+.ql-match-page .ql-checkers-caption > .ql-chip { flex: 0 0 auto; }
+.ql-match-page .ql-checkers-status { padding: 6px 10px; }
+.ql-match-page .ql-checkers-progress { grid-template-columns: repeat(2, minmax(0, 1fr)); margin: 6px 0; }
+.ql-match-page .ql-checkers-bar { padding: 6px 8px; }
+.ql-match-page .ql-checkers-controls { flex-wrap: nowrap; align-items: center; }
+.ql-match-page .ql-checkers-controls > .ql-actions { flex: 0 0 auto; width: auto; }
+.ql-match-page .ql-checkers-hint { flex: 1 1 auto; min-width: 0; }
+@media (max-height: 820px) {
+  .ql-match-page .ql-board-panel { padding: 12px; }
+  .ql-match-page .ql-turn-banner { padding: 4px 10px; }
+  .ql-match-page .ql-point-loupe,
+  .ql-match-page .xq-loupe { width: 48px; height: 48px; flex-basis: 48px; }
+  .ql-match-page .ql-checkers-status { font-size: 12px; padding: 5px 8px; }
+}
+@media (max-height: 820px), (max-width: 640px) {
+  .ql-match-page .ql-checkers-hint .ql-muted { display: none; }
+  .ql-match-page .ql-checkers-hint strong { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+}
+// 桌面精细指针下象棋标题区「翻转棋盘」按 32px 控件收紧；触屏仍保持 44px 热区。
+@media (min-width: 641px) and (pointer: fine) {
+  .ql-match-page .xq-caption .xq-button { min-height: 32px; padding: 4px 10px; }
+}
+// 粗指针或窄屏：补齐裸控件 44px 热区（棋盘交点保持整格热区，不放大到 44px）。
+@media (pointer: coarse), (max-width: 640px) {
+  .ql-game-page, .ql-game-dialog, .adventure-page {
+    :is(button, [role='button'], select, textarea) { min-height: 44px; }
+    button:not(.ql-intersection):not(.go-point):not(.xq-point):not(.ql-cn-hole):not(.ql-dr-playable):not(.ql-hand-card),
+    [role='button'] { min-width: 44px; }
+    :is(.n-radio, .n-radio-button, .n-checkbox) { display: inline-flex; align-items: center; min-height: 44px; }
+    :is(.n-radio__label, .n-radio-button__label, .n-checkbox__label) { display: inline-flex; align-items: center; min-height: 44px; }
+    .n-switch { min-width: 44px; min-height: 44px; }
+    :is(.n-base-selection, .n-base-selection-label, .n-input-wrapper) { min-height: 44px; }
+    input:not([type='checkbox']):not([type='radio']):not([type='file']):not([type='hidden']) { min-height: 44px; }
+  }
+  .ql-game-page :is(.ql-intersection, .go-point, .xq-point, .ql-cn-hole, .ql-dr-playable, .ql-hand-card) {
+    min-width: 0;
+    min-height: 0;
+  }
 }
 @media (max-height: 480px) and (orientation: landscape) {
   .ql-match-toolbar { margin-bottom: 8px; }
@@ -337,8 +607,12 @@ html.dark .ql-game-page, html.dark .ql-game-dialog {
   .ql-replay-controls { gap: 6px; padding-top: 6px; }
 }
 @keyframes ql-stone-in { from { transform: scale(.75); opacity: .5; } to { transform: scale(1); opacity: 1; } }
+@keyframes ql-seat-back-in { from { opacity: 0; } to { opacity: 1; } }
 @keyframes ql-cards-in { from { transform: translateY(8px); opacity: .4; } to { transform: translateY(0); opacity: 1; } }
-@keyframes ql-dice-roll { 0%, 100% { transform: rotate(-8deg); } 50% { transform: rotate(8deg); } }
+@keyframes ql-panel-in { from { opacity: 0; transform: translateY(8px); } to { opacity: 1; transform: translateY(0); } }
+@keyframes ql-activity-in { from { opacity: 0; transform: translateY(4px); } to { opacity: 1; transform: translateY(0); } }
+@keyframes ql-last-stone { from { opacity: 0; transform: scale(.5); } to { opacity: 1; transform: scale(1); } }
+@keyframes ql-winning-line { from { stroke-dashoffset: 400; } to { stroke-dashoffset: 0; } }
 .ql-reduced-motion *, .ql-reduced-motion *::before, .ql-reduced-motion *::after { animation: none !important; transition: none !important; scroll-behavior: auto !important; }
 @media (prefers-reduced-motion: reduce) {
   .ql-game-page *, .ql-game-dialog * { animation: none !important; transition: none !important; scroll-behavior: auto !important; }

@@ -84,4 +84,14 @@ withDefaults(defineProps<{ scriptId?: string; cover?: boolean }>(), { scriptId: 
 .art-path { fill: none; stroke: var(--ql-warning); stroke-width: 5; stroke-linecap: round; }
 .art-orbit { fill: none; stroke: var(--ql-primary); opacity: .3; stroke-width: 1.5; }
 .art-beam { fill: var(--ql-warning); opacity: .15; }
+/* 棋盘主题作用域内，插画主色跟随 --bt-*，与木纹 / 石质 / 夜空三套材质协调。 */
+.ql-board-skin .art-halo { fill: color-mix(in srgb, var(--bt-accent) 10%, var(--bt-face)); }
+.ql-board-skin .art-base { fill: color-mix(in srgb, var(--bt-accent) 16%, var(--bt-face)); }
+.ql-board-skin .art-face { fill: color-mix(in srgb, var(--bt-accent) 22%, var(--bt-face)); }
+.ql-board-skin .art-side { fill: color-mix(in srgb, var(--bt-metal) 42%, var(--bt-face)); }
+.ql-board-skin .art-top { fill: color-mix(in srgb, var(--bt-accent) 26%, var(--bt-face)); stroke: var(--bt-accent); }
+.ql-board-skin .art-light, .ql-board-skin .art-star { fill: var(--bt-metal); stroke: var(--bt-metal); }
+.ql-board-skin .art-roof { fill: var(--bt-accent); }
+.ql-board-skin .art-path { stroke: var(--bt-metal); }
+.ql-board-skin .art-beam { fill: var(--bt-metal); }
 </style>

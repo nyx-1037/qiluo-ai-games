@@ -35,6 +35,16 @@ public final class LobbyContracts {
   public static final int MAX_KEYWORD_LENGTH = 64;
   /** 目录声明的变体编号白名单形状，与 {@code GameContracts.CreateMatch} 保持一致。 */
   public static final String VARIANT_PATTERN = "[a-zA-Z0-9_-]{0,16}";
+  /** 单用户好友数量上限；同意好友时双方都不得超过，超限 409。 */
+  public static final int MAX_FRIENDS = 200;
+  /** 单用户待处理好友申请上限（发出与收到均受此约束），超限 409。 */
+  public static final int MAX_PENDING_REQUESTS = 100;
+  /** 单用户待处理房间邀请上限（发出与收到均受此约束），超限 409。 */
+  public static final int MAX_PENDING_INVITES = 100;
+  /** 搜索玩家结果上限；SQL 多取 1 条用于判定 {@code truncated}，不静默截断。 */
+  public static final int MAX_SEARCH_RESULTS = 20;
+  /** 搜索关键词长度上限（trim 后 1..64，否则 400）。 */
+  public static final int MAX_FRIEND_KEYWORD = 64;
 
   /** 房间可见性。私有房间不进大厅列表，只能凭房间号加入；房间号即邀请凭证，不设密码。 */
   public enum Visibility { PUBLIC, PRIVATE }
@@ -59,6 +69,12 @@ public final class LobbyContracts {
 
   /** 席位控制状态；只描述“谁在操作这个席位”，永不携带 userId。 */
   public enum SeatControl { SELF, HUMAN, SYSTEM, AI }
+
+  /** 我与他人的好友关系（搜索结果四态）；优先级 FRIEND > OUTGOING > INCOMING > NONE。 */
+  public enum FriendRelation { NONE, FRIEND, OUTGOING, INCOMING }
+
+  /** 好友联机活动状态；只由现有房间/队列/对局表推断，不代表是否登录，不新增心跳表。 */
+  public enum FriendPresence { IDLE, IN_ROOM, IN_QUEUE, IN_MATCH }
 
   /** 终局原因码；视图与历史行同时给主结果，界面不靠文案推导。 */
   public enum EndReason {
@@ -126,4 +142,12 @@ public final class LobbyContracts {
       @NotNull GameContracts.GameType gameType,
       @Pattern(regexp = VARIANT_PATTERN) String variant,
       @Min(MIN_PLAYERS) @Max(MAX_PLAYERS) Integer players) {}
+
+  /**
+   * 好友目标：发起好友申请与发送房间邀请的请求体。
+   *
+   * <p>只承载目标 userId，身份仍只来自认证上下文；不做 {@code @Min}，≤0 与不存在同为 404，
+   * 避免泄露账号是否存在。嵌套在本类内因此自动命中 {@code GameWebConfiguration} 的严格解析。
+   */
+  public record FriendTarget(@NotNull Long userId) {}
 }

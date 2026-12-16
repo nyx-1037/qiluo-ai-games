@@ -147,25 +147,46 @@ public class RoomService {
         require(target != null, 404, "房间不存在");
         Room room = mapper.lockRoom(target.id);
         require(room != null, 404, "房间不存在");
-        // 倒计时中的房间不再接受新成员，避免把未读过倒计时的人带入开局。
-        require("WAITING".equals(room.status), 409, "这间房间已经开局");
-        List<Member> members = mapper.members(room.id);
-        require(members.size() < room.players, 409, "房间已满");
-        // 只有“新成员加入”才重置其他成员准备；房主恒准备，不参与重置。
-        mapper.resetReady(room.id, room.hostUserId);
-        try {
-          mapper.insertMember(member(room.id, userId, freeSeat(members, room.players), false, now));
-        } catch (DuplicateKeyException conflict) {
-          throw occupied(userId);
-        }
-        mapper.touchRoom(room.id, now);
-        return view(mapper.room(room.id), mapper.members(room.id), userId, now);
+        return joinLocked(userId, room, now);
       });
     } catch (GameException failed) {
       // 只累计“房间不存在/已满/已开局/已在别处”等加入失败，逐原因文案原样返回。
       recordJoinFailure(userId);
       throw failed;
     }
+  }
+
+  /**
+   * 锁内加入房间核心：调用方已按全局锁序（{@code sys_user} → {@code game_room}）锁定请求者用户行
+   * 与目标房间行。行为与 {@link #join} 的核心步骤一致：已在本房幂等返回、队列/联机对局互斥、
+   * 仅 WAITING 且未满、重置其他成员准备、分配空座、成员唯一键冲突转 occupied、刷新房间时间。
+   *
+   * <p>供好友“接受邀请”复用同一套入房语义；不含房间号枚举失败计数。返回请求者视角的 RoomView。
+   */
+  ObjectNode joinLocked(long userId, Room room, LocalDateTime now) {
+    Member existing = mapper.member(userId);
+    if (existing != null) {
+      Room current = mapper.room(existing.roomId);
+      if (current != null && current.id.equals(room.id)) {
+        mapper.touchMember(current.id, userId, false);
+        return view(current, mapper.members(current.id), userId, now);
+      }
+      throw new GameException(409, "你已在房间 " + (current == null ? "" : current.code) + " 中");
+    }
+    require(mapper.queue(userId) == null, 409, "你正在匹配中");
+    require(!multiplayer.inLiveMultiplayer(userId), 409, "你有一场联机对局正在进行");
+    require("WAITING".equals(room.status), 409, "这间房间已经开局");
+    List<Member> members = mapper.members(room.id);
+    require(members.size() < room.players, 409, "房间已满");
+    // 只有“新成员加入”才重置其他成员准备；房主恒准备，不参与重置。
+    mapper.resetReady(room.id, room.hostUserId);
+    try {
+      mapper.insertMember(member(room.id, userId, freeSeat(members, room.players), false, now));
+    } catch (DuplicateKeyException conflict) {
+      throw occupied(userId);
+    }
+    mapper.touchRoom(room.id, now);
+    return view(mapper.room(room.id), mapper.members(room.id), userId, now);
   }
 
   /**

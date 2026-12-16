@@ -1,39 +1,28 @@
-// 棋盘主题：只覆盖 --ql-game-* 语义变量，颜色全部由 --ql-* 派生，供外层容器 :style 绑定。
-export interface BoardTheme {
-  value: string
+// 棋盘材质主题：全局统一的三套材质语言，由 .ql-board-skin[data-board-theme] 消费。
+// swatch 仅用于选择器 mini 色板预览；实际颜色由 board-material.scss 从 --ql-* 语义 token 派生。
+export const BOARD_THEME_KEYS = ['wood', 'stone', 'night'] as const
+export type BoardThemeKey = (typeof BOARD_THEME_KEYS)[number]
+
+export interface BoardThemeDef {
+  key: BoardThemeKey
   label: string
   description: string
+  /** 选择器 mini 色板：[盘面, 格线, 强调色] */
+  swatch: [string, string, string]
 }
 
-export const boardThemes: BoardTheme[] = [
-  { value: 'classic', label: '经典原木', description: '暖色盘面配细线网格，沿用当前主题的默认观感。' },
-  { value: 'stone', label: '青石冷玉', description: '青灰盘面与哑光格线，长时间对局不刺眼。' },
-  { value: 'night', label: '夜空星局', description: '主色浸染的深色盘面，夜间沉浸感更强。' },
+export const BOARD_THEMES: BoardThemeDef[] = [
+  { key: 'wood', label: '木纹经典', description: '暖木色盘面与几何镶边，温润耐看。', swatch: ['#c89b5a', '#8a6a35', '#b08a3e'] },
+  { key: 'stone', label: '青石冷玉', description: '青灰石面与几何银线，冷静克制。', swatch: ['#7d8a8f', '#5a666b', '#9aa7ad'] },
+  { key: 'night', label: '夜空星局', description: '深蓝星夜与几何光环，专注沉浸。', swatch: ['#1d2b4a', '#3b4d78', '#8fa8d8'] },
 ]
 
-const BOARD_THEME_STYLES: Record<string, Record<string, string>> = {
-  classic: {
-    '--ql-game-board': 'color-mix(in srgb, var(--ql-warning) 14%, var(--ql-bg))',
-    '--ql-game-line': 'color-mix(in srgb, var(--ql-text-secondary) 40%, var(--ql-bg))',
-    '--ql-game-soft': 'color-mix(in srgb, var(--ql-warning) 9%, var(--ql-bg))',
-    '--ql-game-warm': 'color-mix(in srgb, var(--ql-warning) 22%, var(--ql-bg))',
-  },
-  stone: {
-    '--ql-game-board': 'color-mix(in srgb, var(--ql-text-secondary) 12%, var(--ql-bg))',
-    '--ql-game-line': 'color-mix(in srgb, var(--ql-text-secondary) 52%, var(--ql-bg))',
-    '--ql-game-soft': 'color-mix(in srgb, var(--ql-success) 9%, var(--ql-bg))',
-    '--ql-game-warm': 'color-mix(in srgb, var(--ql-text-secondary) 20%, var(--ql-bg))',
-  },
-  night: {
-    '--ql-game-board': 'color-mix(in srgb, var(--ql-primary) 16%, var(--ql-bg))',
-    '--ql-game-line': 'color-mix(in srgb, var(--ql-primary) 46%, var(--ql-bg))',
-    '--ql-game-soft': 'color-mix(in srgb, var(--ql-primary) 12%, var(--ql-bg))',
-    '--ql-game-warm': 'color-mix(in srgb, var(--ql-primary) 24%, var(--ql-bg))',
-  },
+export const DEFAULT_BOARD_THEME: BoardThemeKey = 'wood'
+
+export function isBoardThemeKey(value: unknown): value is BoardThemeKey {
+  return typeof value === 'string' && (BOARD_THEME_KEYS as readonly string[]).includes(value)
 }
 
-/** 返回一组 --ql-game-* 变量覆盖；未知取值返回空对象，保持页面默认主题。 */
-export function boardThemeStyle(value: string): Record<string, string> {
-  const style = BOARD_THEME_STYLES[value]
-  return style ? { ...style } : {}
+export function boardThemeLabel(key: BoardThemeKey): string {
+  return BOARD_THEMES.find((theme) => theme.key === key)?.label ?? key
 }

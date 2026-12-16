@@ -443,14 +443,18 @@ function execute(position: MonopolyPosition, action: GameAction, random: Random)
       }
       break
     }
-    case 'BUY_PROPERTY':
-      ensure(state.phase === 'PURCHASE' && tile!.id === view.purchaseTile && tile!.owner < 0, '不是当前待购地产')
-      cash(position, seat, -tile!.price)
-      tile!.owner = seat
+    case 'BUY_PROPERTY': {
+      // 契约允许省略 propertyId：缺省取当前待购地产；显式提供时必须等于 purchaseTile。
+      const id = action.propertyId ?? view.purchaseTile
+      const target = id >= 0 ? view.tiles[id] : undefined
+      ensure(state.phase === 'PURCHASE' && target !== undefined && id === view.purchaseTile && target.owner < 0, '不是当前待购地产')
+      cash(position, seat, -target.price)
+      target.owner = seat
       view.purchaseTile = -1
-      effect(position, 'PURCHASE', '购买地产', { seat, propertyId: tile!.id, amount: tile!.price })
+      effect(position, 'PURCHASE', '购买地产', { seat, propertyId: target.id, amount: target.price })
       resume(position)
       break
+    }
     case 'DECLINE_PURCHASE': {
       ensure(state.phase === 'PURCHASE', '当前没有待购地产')
       const id = view.purchaseTile

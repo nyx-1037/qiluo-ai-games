@@ -1,184 +1,309 @@
 <script setup lang="ts">
-import { computed, ref, watch } from 'vue'
-import type { GameAction } from '@/types/game'
-import { goColumnLetter, goCoordinate, goStarPoints, useGoInteraction, type GoProps } from './GoInteraction'
+import { computed, onBeforeUnmount, ref, watch } from 'vue'
+import { NButton } from 'naive-ui'
+import type { GameAction, GameSeat, GameState } from '@/types/game'
 import './Go.scss'
 
-/** 纯 UI：只展示服务端投影并发出动作意图，不访问 API、localStorage 或实现围棋规则。 */
-const props = defineProps<GoProps>()
+const GO_COLUMNS = 'ABCDEFGHJKLMNOPQRST'
+const goColumn = (col: number) => GO_COLUMNS[col] ?? '?'
+const goPointLabel = (row: number, col: number) => `${goColumn(col)}${row + 1}`
+
+const props = withDefaults(defineProps<{
+  state: GameState
+  humanSeat: number
+  seats?: GameSeat[]
+  disabled?: boolean
+  busy?: boolean
+  readonly?: boolean
+  reducedMotion?: boolean
+}>(), { seats: () => [], reducedMotion: false })
 const emit = defineEmits<{ action: [value: GameAction] }>()
-const { view, size, cursor, resignOpen, feedback, ready, waiting, interactive, legalPoints, showLegal,
-  valueAt, isLegal, isLast, isKo, territoryAt, seatName, place, pass, requestResign, confirmResign,
-  cancelResign, navigate, status } = useGoInteraction(props, (action) => emit('action', action))
+
+const size = computed(() => props.state.go?.size ?? 9)
+const board = computed(() => props.state.board ?? [])
+const legalPoints = computed(() => props.state.go?.legalPoints ?? [])
+const legalSet = computed(() => new Set(legalPoints.value.map((point) => `${point.row},${point.col}`)))
+const captures = computed(() => props.state.go?.captures ?? [0, 0])
+const lastMove = computed(() => props.state.go?.lastMove)
+const koPoint = computed(() => props.state.go?.koPoint)
+const territory = computed(() => props.state.go?.territory)
+const score = computed(() => props.state.go?.score)
+const endReason = computed(() => props.state.go?.endReason ?? '')
+const humanStone = computed(() => props.humanSeat === 0 ? 1 : 2)
+const humanName = computed(() => props.humanSeat === 0 ? '黑棋' : '白棋')
+const interactive = computed(() => !props.disabled && !props.busy && !props.readonly && !props.state.finished && props.state.turn === props.humanSeat)
+const selected = ref<{ row: number; col: number }>()
+const hovered = ref<{ row: number; col: number }>()
+const cursor = ref({ row: Math.floor((size.value - 1) / 2), col: Math.floor((size.value - 1) / 2) })
 const boardEl = ref<HTMLElement>()
-const resignButton = ref<HTMLButtonElement>()
-const cancelResignButton = ref<HTMLButtonElement>()
-
-/** 棋盘几何：屏幕坐标与命中层共用同一套步长，viewBox 自适应路数。 */
-const unit = 40
-const margin = 40
-const span = computed(() => (size.value + 1) * unit)
-const position = (index: number) => margin + index * unit
-const indexes = computed(() => Array.from({ length: size.value }, (_, index) => index))
-const stars = computed(() => goStarPoints(size.value))
-const cells = computed(() => indexes.value.flatMap((row) => indexes.value.map((col) => ({
-  row, col, key: `${row}-${col}`, x: position(col), y: position(row),
-}))))
-const stones = computed(() => cells.value.filter((cell) => valueAt(cell) !== 0)
-  .map((cell) => ({ ...cell, stone: valueAt(cell) })))
-const territories = computed(() => cells.value.filter((cell) => territoryAt(cell) !== 0)
-  .map((cell) => ({ ...cell, owner: territoryAt(cell) })))
-const legalMarks = computed(() => (showLegal.value
-  ? cells.value.filter((cell) => valueAt(cell) === 0 && isLegal(cell)) : []))
-const lastPoint = computed(() => {
-  const last = view.value?.lastMove
-  return last ? { x: position(last.col), y: position(last.row) } : undefined
+const note = ref('')
+const zoomed = ref(false)
+const resignOpen = ref(false)
+const cells = computed(() => Array.from({ length: size.value }, (_, row) =>
+  Array.from({ length: size.value }, (_, col) => ({ row, col, key: `${row}-${col}` }))).flat())
+const letters = computed(() => Array.from({ length: size.value }, (_, col) => goColumn(col)))
+const hoshi = computed<[number, number][]>(() => {
+  const current = size.value
+  if (current === 9) return [[2, 2], [2, 6], [6, 2], [6, 6], [4, 4]]
+  if (current === 13) return [[3, 3], [3, 9], [9, 3], [9, 9], [6, 6]]
+  return [3, 9, 15].flatMap((row) => [3, 9, 15].map((col) => [row, col] as [number, number]))
 })
-const koPoint = computed(() => {
-  const ko = view.value?.koPoint
-  return ko && valueAt(ko) === 0 ? { x: position(ko.col), y: position(ko.row) } : undefined
-})
-/** 窄屏下每个交点至少保留 28px 等效热区，超出部分由横向滚动承载。 */
-const surfaceStyle = computed(() => ({ minWidth: `${(size.value + 1) * 28}px` }))
+const viewBox = computed(() => `0 0 ${(size.value + 1) * 40} ${(size.value + 1) * 40}`)
+const inset = computed(() => `${100 / (size.value + 1)}%`)
 const gridStyle = computed(() => ({
-  inset: `${100 / (size.value + 1)}%`,
-  gridTemplateColumns: `repeat(${size.value}, minmax(0, 1fr))`,
-  gridTemplateRows: `repeat(${size.value}, minmax(0, 1fr))`,
+  inset: inset.value,
+  gridTemplateColumns: `repeat(${size.value}, 1fr)`,
+  gridTemplateRows: `repeat(${size.value}, 1fr)`,
 }))
-
-const captures = computed(() => [view.value?.captures?.[0] ?? 0, view.value?.captures?.[1] ?? 0])
-const notation = computed(() => view.value?.notation || '')
-const endReason = computed(() => (props.state.finished ? view.value?.endReason || '' : ''))
-/** 终局数子文案在脚本内格式化，模板不依赖可选链收窄。 */
-const scoreText = computed(() => {
-  const score = view.value?.score
-  return score ? { black: score.black.toFixed(1), white: score.white.toFixed(1), komi: score.komi.toFixed(1), result: score.result } : undefined
+const preview = computed(() => selected.value ?? hovered.value)
+const loupeCenter = computed(() => selected.value ?? hovered.value)
+const showLoupe = computed(() => size.value >= 13 && !!loupeCenter.value)
+const loupeCells = computed(() => {
+  const center = loupeCenter.value
+  if (!center) return []
+  return [-1, 0, 1].flatMap((rowOffset) => [-1, 0, 1].map((colOffset) => ({
+    row: center.row + rowOffset, col: center.col + colOffset,
+  }))).filter((point) => point.row >= 0 && point.row < size.value && point.col >= 0 && point.col < size.value)
+    .map((point) => ({ ...point, x: 48 + (point.col - center.col) * 22, y: 48 + (point.row - center.row) * 22, stone: valueAt(point.row, point.col) }))
 })
-const caption = computed(() => `${props.readonly ? '回放视角' : props.humanSeat === 0 ? '你执黑棋' : props.humanSeat === 1 ? '你执白棋' : '观战视角'} · ${size.value} 路`)
-const turnLabel = computed(() => (props.state.finished ? '终局' : props.state.turn === 0 ? '黑棋行棋' : props.state.turn === 1 ? '白棋行棋' : '等待同步'))
-const hint = computed(() => {
-  if (!interactive.value) return '等待服务端同步'
-  return legalPoints.value.length ? `可落点 ${legalPoints.value.length} 处 · 点击高亮交点直接提交` : '服务端暂未提供合法落点'
-})
+const turnLabel = computed(() => props.state.finished ? '终局' : props.state.turn === 0 ? '黑棋行棋' : '白棋行棋')
 
-/** 标签同时说明坐标、棋子、是否可落子与劫点，便于读屏与测试断言。 */
-function label(cell: { row: number; col: number }) {
-  const value = valueAt(cell)
-  if (value) return `${goCoordinate(cell)} ${value === 1 ? '黑子' : '白子'}${isLast(cell) ? '，最后一手' : ''}`
-  const parts = [`${goCoordinate(cell)} 空点`]
-  if (showLegal.value && isLegal(cell)) parts.push('可落子')
-  if (isKo(cell)) parts.push('打劫禁着')
-  const owner = territoryAt(cell)
-  if (owner) parts.push(owner === 1 ? '黑方领地' : '白方领地')
-  return parts.join('，')
+const vanishing = ref<{ row: number; col: number; stone: number }[]>([])
+const vanishingMap = computed(() => new Map(vanishing.value.map((item) => [`${item.row},${item.col}`, item.stone])))
+let previousBoard: number[][] | undefined
+let vanishTimer: ReturnType<typeof setTimeout> | undefined
+let noteTimer: ReturnType<typeof setTimeout> | undefined
+
+watch(() => props.state.board?.map((line) => line.join('')).join('|'), () => {
+  const next = props.state.board
+  if (!next) return
+  if (previousBoard) {
+    const removed: { row: number; col: number; stone: number }[] = []
+    for (let row = 0; row < next.length; row += 1) {
+      for (let col = 0; col < next.length; col += 1) {
+        const before = previousBoard[row]?.[col] ?? 0
+        const after = next[row]?.[col] ?? 0
+        if (before !== 0 && after === 0) removed.push({ row, col, stone: before })
+      }
+    }
+    if (removed.length) {
+      clearTimeout(vanishTimer)
+      if (props.reducedMotion) vanishing.value = []
+      else {
+        vanishing.value = removed
+        vanishTimer = setTimeout(() => { vanishing.value = [] }, 220)
+      }
+    }
+  }
+  previousBoard = next.map((line) => [...line])
+}, { immediate: true })
+
+watch(() => JSON.stringify([props.state.go?.lastMove, props.state.turn, props.state.finished, props.state.go?.legalPoints.length]), () => {
+  selected.value = undefined
+  hovered.value = undefined
+})
+watch(size, () => { cursor.value = { row: Math.floor((size.value - 1) / 2), col: Math.floor((size.value - 1) / 2) } })
+watch(() => props.state.finished, (finished) => { if (finished) resignOpen.value = false })
+
+function valueAt(row: number, col: number) {
+  return board.value[row]?.[col] ?? 0
 }
-
-/** 原生按钮负责 Enter/空格；方向键仅移动焦点。 */
+function isLast(cell: { row: number; col: number }) {
+  return lastMove.value?.row === cell.row && lastMove.value?.col === cell.col
+}
+function isKo(cell: { row: number; col: number }) {
+  return valueAt(cell.row, cell.col) === 0 && koPoint.value?.row === cell.row && koPoint.value?.col === cell.col
+}
+function territoryAt(cell: { row: number; col: number }) {
+  if (valueAt(cell.row, cell.col) !== 0) return 0
+  return territory.value?.[cell.row]?.[cell.col] ?? 0
+}
+function previewAt(cell: { row: number; col: number }) {
+  const point = preview.value
+  const key = `${cell.row},${cell.col}`
+  return !!point && point.row === cell.row && point.col === cell.col && valueAt(cell.row, cell.col) === 0 && legalSet.value.has(key)
+}
+function showLegal(cell: { row: number; col: number }) {
+  if (!interactive.value || valueAt(cell.row, cell.col) !== 0 || !legalSet.value.has(`${cell.row},${cell.col}`)) return false
+  if (size.value <= 9) return true
+  if (selected.value && selected.value.row === cell.row && selected.value.col === cell.col) return true
+  if (hovered.value) return Math.abs(hovered.value.row - cell.row) <= 1 && Math.abs(hovered.value.col - cell.col) <= 1
+  return false
+}
+function ariaLabel(cell: { row: number; col: number }) {
+  const value = valueAt(cell.row, cell.col)
+  const stone = value === 1 ? '黑棋' : value === 2 ? '白棋' : '空位'
+  const legal = legalSet.value.has(`${cell.row},${cell.col}`) ? '，合法落点' : ''
+  const ko = isKo(cell) ? '，打劫禁着' : ''
+  return `${goPointLabel(cell.row, cell.col)}，${stone}${legal}${ko}`
+}
+function choose(row: number, col: number) {
+  cursor.value = { row, col }
+  if (!interactive.value || valueAt(row, col) !== 0) return
+  if (!legalSet.value.has(`${row},${col}`)) {
+    clearTimeout(noteTimer)
+    note.value = isKo({ row, col }) ? '该点正在打劫，不能立即回提。' : '该点不可落子：自杀或打劫禁着。'
+    noteTimer = setTimeout(() => { note.value = '' }, 1800)
+    return
+  }
+  selected.value = { row, col }
+  note.value = ''
+}
+function confirm() {
+  if (!interactive.value || !selected.value) return
+  const point = selected.value
+  if (!legalSet.value.has(`${point.row},${point.col}`)) return
+  emit('action', { type: 'GO_PLACE', ...point })
+}
+function pass() {
+  if (!interactive.value) return
+  selected.value = undefined
+  emit('action', { type: 'GO_PASS' })
+}
+function resign() {
+  if (!interactive.value) return
+  resignOpen.value = false
+  emit('action', { type: 'GO_RESIGN' })
+}
 function keyboard(event: KeyboardEvent) {
-  const point = navigate(event.key)
-  if (!point) return
+  if (event.key === 'Escape') {
+    selected.value = undefined
+    return
+  }
+  const offsets: Record<string, [number, number]> = { ArrowUp: [-1, 0], ArrowDown: [1, 0], ArrowLeft: [0, -1], ArrowRight: [0, 1] }
+  const offset = offsets[event.key]
+  if (!offset) return
   event.preventDefault()
-  boardEl.value?.querySelector<HTMLButtonElement>(`[data-cell="${point.row}-${point.col}"]`)?.focus()
+  const row = Math.min(size.value - 1, Math.max(0, cursor.value.row + offset[0]))
+  const col = Math.min(size.value - 1, Math.max(0, cursor.value.col + offset[1]))
+  cursor.value = { row, col }
+  boardEl.value?.querySelector<HTMLButtonElement>(`[data-cell="${row}-${col}"]`)?.focus()
 }
-// 等 DOM 更新解除触发按钮的 disabled 后再还焦；确认区不使用全局弹窗或事件。
-watch(resignOpen, (open) => {
-  if (open) cancelResignButton.value?.focus()
-  else if (interactive.value) resignButton.value?.focus()
-}, { flush: 'post' })
+
+onBeforeUnmount(() => {
+  clearTimeout(vanishTimer)
+  clearTimeout(noteTimer)
+})
 </script>
 
 <template>
-  <section class="ql-go" :class="{ 'go-reduced-motion': reducedMotion }" aria-label="围棋棋盘" :aria-busy="waiting">
-    <header class="ql-board-caption go-caption">
-      <div><strong>围棋</strong><span>{{ caption }}</span></div>
-      <span class="ql-chip">{{ turnLabel }}</span>
+  <section class="ql-go" :class="{ 'is-reduced': reducedMotion, 'ql-go--19': size === 19, 'ql-go--13': size === 13, 'is-zoomed': zoomed }" aria-label="围棋棋盘">
+    <header class="ql-board-caption ql-go-caption">
+      <div><strong>围棋</strong><span>{{ readonly ? '回放视角' : `你执${humanName}` }} · {{ size }} 路 · 贴目 6.5</span></div>
+      <div class="ql-actions">
+        <span class="ql-chip">{{ turnLabel }}</span>
+        <n-button v-if="!readonly && size >= 13" size="small" quaternary @click="zoomed = !zoomed">{{ zoomed ? '还原棋盘' : '放大棋盘' }}</n-button>
+      </div>
     </header>
-    <p class="go-status" role="status">{{ status }}</p>
-    <template v-if="ready">
-      <div class="go-scroll">
-        <div ref="boardEl" class="go-surface" :style="surfaceStyle" @keydown="keyboard">
-          <!-- 网格、星位、坐标、棋子与标记均为矢量绘制；颜色全部来自样式表变量。 -->
-          <svg class="go-svg" :viewBox="`0 0 ${span} ${span}`" aria-hidden="true">
-            <defs>
-              <radialGradient id="ql-go-black" cx="35%" cy="30%" r="80%">
-                <stop offset="0" class="go-stop go-black-hi" />
-                <stop offset=".6" class="go-stop go-black-mid" />
-                <stop offset="1" class="go-stop go-black-lo" />
-              </radialGradient>
-              <radialGradient id="ql-go-white" cx="35%" cy="30%" r="80%">
-                <stop offset="0" class="go-stop go-white-hi" />
-                <stop offset=".6" class="go-stop go-white-mid" />
-                <stop offset="1" class="go-stop go-white-lo" />
-              </radialGradient>
-            </defs>
-            <rect class="go-face" x="0" y="0" :width="span" :height="span" rx="6" />
-            <g class="go-lines">
-              <path v-for="index in indexes" :key="`h-${index}`" :d="`M${margin} ${position(index)}H${position(size - 1)}`" />
-              <path v-for="index in indexes" :key="`v-${index}`" :d="`M${position(index)} ${margin}V${position(size - 1)}`" />
-            </g>
-            <g class="go-hoshi">
-              <circle v-for="point in stars" :key="`${point.row}-${point.col}`" :cx="position(point.col)" :cy="position(point.row)" r="3.2" />
-            </g>
-            <g class="go-coords">
-              <text v-for="col in indexes" :key="`c-${col}`" :x="position(col)" :y="margin / 2 + 3">{{ goColumnLetter(col) }}</text>
-              <text v-for="row in indexes" :key="`r-${row}`" :x="margin / 2" :y="position(row) + 3">{{ row + 1 }}</text>
-            </g>
-            <g class="go-stones">
-              <g v-for="cell in stones" :key="cell.key">
-                <circle class="go-shadow" :cx="cell.x + 1.5" :cy="cell.y + 2.5" r="18" />
-                <circle class="go-stone" :class="[cell.stone === 1 ? 'black' : 'white', { 'go-animate': !reducedMotion }]"
-                  :cx="cell.x" :cy="cell.y" r="18" :fill="cell.stone === 1 ? 'url(#ql-go-black)' : 'url(#ql-go-white)'" />
+    <div class="ql-go-stage">
+      <div class="ql-go-tray" aria-label="黑方提子">
+        <svg viewBox="0 0 48 48" class="ql-go-bowl" aria-hidden="true">
+          <circle cx="24" cy="24" r="21" fill="var(--bt-face-tinted, var(--bt-face))" stroke="var(--ql-game-line)" stroke-width="1.2" />
+          <circle cx="24" cy="24" r="15" fill="none" stroke="var(--ql-game-line)" stroke-width=".8" stroke-dasharray="2 3" opacity=".7" />
+          <circle cx="19" cy="21" r="4.4" fill="var(--ql-game-black)" />
+          <circle cx="28" cy="20" r="4.4" fill="var(--ql-game-black)" />
+          <circle cx="23.5" cy="28" r="4.4" fill="var(--ql-game-black)" />
+        </svg>
+        <span class="mono">{{ captures[0] }}</span>
+        <span class="ql-go-tray-label">黑提</span>
+      </div>
+      <div class="ql-go-scroll">
+        <div class="ql-go-frame ql-board-material ql-bt-lattice">
+          <span class="ql-brass-stud ql-go-stud ql-go-stud--tl" aria-hidden="true" />
+          <span class="ql-brass-stud ql-go-stud ql-go-stud--tr" aria-hidden="true" />
+          <span class="ql-brass-stud ql-go-stud ql-go-stud--bl" aria-hidden="true" />
+          <span class="ql-brass-stud ql-go-stud ql-go-stud--br" aria-hidden="true" />
+          <span class="ql-go-corner ql-go-corner--tl" aria-hidden="true" />
+          <span class="ql-go-corner ql-go-corner--tr" aria-hidden="true" />
+          <span class="ql-go-corner ql-go-corner--bl" aria-hidden="true" />
+          <span class="ql-go-corner ql-go-corner--br" aria-hidden="true" />
+          <div ref="boardEl" class="ql-go-surface" @keydown="keyboard">
+            <svg class="ql-go-svg" :viewBox="viewBox" aria-hidden="true">
+              <g class="ql-go-lines">
+                <path v-for="n in size" :key="`h${n}`" :d="`M40 ${40 + (n - 1) * 40}H${40 + (size - 1) * 40}`" />
+                <path v-for="n in size" :key="`v${n}`" :d="`M${40 + (n - 1) * 40} 40V${40 + (size - 1) * 40}`" />
               </g>
-            </g>
-            <g class="go-marks">
-              <rect v-for="cell in territories" :key="`t-${cell.key}`" class="go-territory" :class="cell.owner === 1 ? 'black' : 'white'"
-                :x="cell.x - 5" :y="cell.y - 5" width="10" height="10" />
-              <circle v-if="lastPoint" class="go-last" :class="{ 'go-animate': !reducedMotion }" :cx="lastPoint.x" :cy="lastPoint.y" r="5" />
-              <rect v-if="koPoint" class="go-ko" :x="koPoint.x - 9" :y="koPoint.y - 9" width="18" height="18" rx="3" />
-              <circle v-for="cell in legalMarks" :key="`l-${cell.key}`" class="go-legal" :cx="cell.x" :cy="cell.y" r="6" />
-            </g>
-          </svg>
-          <div class="go-hit-grid" :style="gridStyle" role="group" aria-label="方向键移动焦点，回车或空格落子">
-            <button v-for="cell in cells" :key="cell.key" type="button" class="go-point" :data-cell="cell.key"
-              :data-legal="showLegal && isLegal(cell) ? 'true' : undefined"
-              :tabindex="cursor.row === cell.row && cursor.col === cell.col ? 0 : -1"
-              :aria-label="label(cell)" :aria-disabled="!interactive || resignOpen || valueAt(cell) !== 0"
-              @click="place(cell)" @focus="cursor = { row: cell.row, col: cell.col }" />
+              <g class="ql-go-hoshi">
+                <circle v-for="point in hoshi" :key="point.join('-')" :cx="40 + point[1]! * 40" :cy="40 + point[0]! * 40" r="3" />
+              </g>
+              <g class="ql-go-coords">
+                <text v-for="(letter, col) in letters" :key="`c${col}`" :x="40 + col * 40" y="18">{{ letter }}</text>
+                <text v-for="n in size" :key="`r${n}`" x="16" :y="44 + (n - 1) * 40">{{ n }}</text>
+              </g>
+            </svg>
+            <div class="ql-go-grid" :style="gridStyle" role="group" aria-label="方向键移动，回车选点，底部确认落子">
+              <button v-for="cell in cells" :key="cell.key" type="button" class="ql-go-point" :data-cell="cell.key"
+                :tabindex="cursor.row === cell.row && cursor.col === cell.col ? 0 : -1"
+                :aria-label="ariaLabel(cell)" :aria-disabled="!interactive || valueAt(cell.row, cell.col) !== 0"
+                :aria-pressed="selected?.row === cell.row && selected?.col === cell.col"
+                @click="choose(cell.row, cell.col)" @focus="cursor = { row: cell.row, col: cell.col }"
+                @pointerenter="hovered = { row: cell.row, col: cell.col }" @pointerleave="hovered = undefined">
+                <span v-if="valueAt(cell.row, cell.col)" class="ql-go-stone" :class="[valueAt(cell.row, cell.col) === 1 ? 'black' : 'white', { 'is-last': isLast(cell) }]"><span v-if="isLast(cell)" class="ql-go-last" /></span>
+                <span v-else-if="previewAt(cell)" class="ql-go-stone preview" :class="humanStone === 1 ? 'black' : 'white'" />
+                <span v-if="vanishingMap.get(cell.key)" class="ql-go-stone is-vanishing" :class="vanishingMap.get(cell.key) === 1 ? 'black' : 'white'" />
+                <span v-if="showLegal(cell)" class="ql-go-legal" />
+                <span v-if="isKo(cell)" class="ql-go-ko" aria-hidden="true" />
+                <span v-if="territoryAt(cell)" class="ql-go-territory" :class="territoryAt(cell) === 1 ? 'black' : 'white'" />
+              </button>
+            </div>
           </div>
+          <span class="ql-board-plaque ql-go-plaque" aria-hidden="true">七洛 · 围棋</span>
         </div>
       </div>
-      <div class="go-meta">
-        <span>黑方 · {{ seatName(0) }} 提子 <strong>{{ captures[0] }}</strong></span>
-        <span>白方 · {{ seatName(1) }} 提子 <strong>{{ captures[1] }}</strong></span>
-        <span>手数 <strong>{{ view?.moveNumber ?? 0 }}</strong></span>
-        <span>连续虚着 <strong>{{ view?.passes ?? 0 }}</strong></span>
-        <span v-if="notation" class="go-notation">棋谱 <strong>{{ notation }}</strong></span>
-        <span v-if="endReason">终局 · {{ endReason }}</span>
+      <div class="ql-go-tray ql-go-tray--white" aria-label="白方提子">
+        <svg viewBox="0 0 48 48" class="ql-go-bowl" aria-hidden="true">
+          <circle cx="24" cy="24" r="21" fill="var(--bt-face-tinted, var(--bt-face))" stroke="var(--ql-game-line)" stroke-width="1.2" />
+          <circle cx="24" cy="24" r="15" fill="none" stroke="var(--ql-game-line)" stroke-width=".8" stroke-dasharray="2 3" opacity=".7" />
+          <circle cx="19" cy="21" r="4.4" fill="var(--ql-game-white)" stroke="var(--ql-game-line)" stroke-width=".6" />
+          <circle cx="28" cy="20" r="4.4" fill="var(--ql-game-white)" stroke="var(--ql-game-line)" stroke-width=".6" />
+          <circle cx="23.5" cy="28" r="4.4" fill="var(--ql-game-white)" stroke="var(--ql-game-line)" stroke-width=".6" />
+        </svg>
+        <span class="mono">{{ captures[1] }}</span>
+        <span class="ql-go-tray-label">白提</span>
       </div>
-      <div v-if="scoreText" class="go-score" role="status">
-        <strong>黑 {{ scoreText.black }}</strong>
-        <span>白 {{ scoreText.white }}</span>
-        <span>贴目 {{ scoreText.komi }}</span>
-        <span class="go-result">{{ scoreText.result }}</span>
+    </div>
+    <div class="ql-go-meta">
+      <span>提子 <strong class="mono">{{ captures[0] }}</strong> / <strong class="mono">{{ captures[1] }}</strong></span>
+      <span>手数 <strong class="mono">{{ state.go?.moveNumber ?? 0 }}</strong></span>
+      <span v-if="state.go?.passes">连续虚着 <strong class="mono">{{ state.go.passes }}</strong></span>
+      <span v-if="endReason">终局 · {{ endReason }}</span>
+      <span class="ql-muted">贴目 6.5 · 简化数子</span>
+    </div>
+    <div v-if="score" class="ql-go-score" role="status">
+      <strong>黑 {{ score.black.toFixed(1) }}</strong>
+      <span>白 {{ score.white.toFixed(1) }}</span>
+      <span class="ql-muted">{{ score.result }}</span>
+    </div>
+    <p v-if="note" class="ql-go-note" role="alert">{{ note }}</p>
+    <div v-if="!readonly && !state.finished" class="ql-board-controls ql-go-controls">
+      <div class="ql-point-preview ql-go-preview">
+        <svg v-if="showLoupe" viewBox="0 0 96 96" class="ql-point-loupe" role="img" :aria-label="loupeCenter ? `${goPointLabel(loupeCenter.row, loupeCenter.col)} 周围放大预览` : '放大预览'">
+          <rect width="96" height="96" rx="8" fill="var(--ql-game-board)" />
+          <g v-for="cell in loupeCells" :key="`${cell.row}-${cell.col}`">
+            <path :d="`M${cell.x - 11} ${cell.y}h22M${cell.x} ${cell.y - 11}v22`" stroke="var(--ql-game-line)" />
+            <circle v-if="cell.stone" :cx="cell.x" :cy="cell.y" r="9" :fill="cell.stone === 1 ? 'var(--ql-game-black)' : 'var(--ql-game-white)'" stroke="var(--ql-game-line)" />
+          </g>
+          <circle v-if="loupeCenter && valueAt(loupeCenter.row, loupeCenter.col) === 0" cx="48" cy="48" r="9" :fill="humanStone === 1 ? 'var(--ql-game-black)' : 'var(--ql-game-white)'" opacity=".5" />
+          <rect x="35" y="35" width="26" height="26" rx="3" fill="none" stroke="var(--ql-primary)" stroke-width="2" />
+        </svg>
+        <div class="ql-go-hint" aria-live="polite">
+          <strong>{{ selected ? `${goPointLabel(selected.row, selected.col)} · 已预选` : '请选择落点' }}</strong>
+          <p class="ql-muted">{{ interactive ? '先选点，再确认；虚着或认输也由服务端裁决。' : '等待对手行棋…' }}</p>
+        </div>
       </div>
-      <p v-if="feedback" class="go-feedback" role="alert">{{ feedback }}</p>
-      <div v-if="!readonly && !state.finished" class="ql-board-controls go-controls">
-        <div class="go-hint" aria-live="polite">
-          <strong>{{ hint }}</strong>
-          <p class="ql-muted">落子、提子、劫与终局数子均由服务端裁决。</p>
-        </div>
-        <div class="ql-actions">
-          <button type="button" class="go-button" data-action="pass" :disabled="!interactive || resignOpen" @click="pass">虚着</button>
-          <button ref="resignButton" type="button" class="go-button go-danger" data-action="resign" :disabled="!interactive || resignOpen" @click="requestResign">认输</button>
-        </div>
-        <div v-if="resignOpen" class="go-resign" role="alertdialog" aria-label="确认认输" @keydown.esc.stop.prevent="cancelResign">
-          <p>确定认输吗？确认后将向服务端提交认输，本局结果由服务端确认。</p>
-          <div class="ql-actions">
-            <button ref="cancelResignButton" type="button" class="go-button" data-action="cancel-resign" @click="cancelResign">继续对局</button>
-            <button type="button" class="go-button go-danger" data-action="confirm-resign" :disabled="!interactive" @click="confirmResign">确认认输</button>
-          </div>
-        </div>
+      <div class="ql-actions">
+        <n-button v-if="selected" data-action="cancel" :disabled="!interactive || busy" @click="selected = undefined">取消</n-button>
+        <n-button data-action="pass" :disabled="!interactive || busy" @click="pass">虚着</n-button>
+        <n-button data-action="resign" type="error" quaternary :disabled="!interactive || busy || resignOpen" @click="resignOpen = true">认输</n-button>
+        <n-button data-action="confirm" type="primary" :disabled="!interactive || !selected || busy" :loading="busy" @click="confirm">确认落子</n-button>
       </div>
-    </template>
+    </div>
+    <div v-if="resignOpen" class="ql-go-resign" role="alertdialog" aria-label="确认认输">
+      <p>确定认输吗？本局结果由服务端确认。</p>
+      <div class="ql-actions">
+        <n-button @click="resignOpen = false">继续对局</n-button>
+        <n-button data-action="confirm-resign" type="error" :disabled="!interactive || busy" @click="resign">确认认输</n-button>
+      </div>
+    </div>
   </section>
 </template>

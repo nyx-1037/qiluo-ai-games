@@ -1,9 +1,11 @@
 <script setup lang="ts">
-import { useSettingsStore, type ThemePresetKey, type UiSize } from '@/stores/settings'
+import { AVATAR_SCALE_MAX, AVATAR_SCALE_MIN, BACKDROP_OPACITY_MAX, BACKDROP_OPACITY_MIN, useSettingsStore, type ThemePresetKey, type UiSize } from '@/stores/settings'
 import { themePresets } from '@/theme/presets'
 
 // 系统设置抽屉：全部设置项经 changeSetting 即时生效；接线方通过 ref.open() 唤起
 const settingsStore = useSettingsStore()
+const avatarPresets = [1, 1.5, 2, 3] as const
+const avatarRange = { min: Math.round(AVATAR_SCALE_MIN * 100), max: Math.round(AVATAR_SCALE_MAX * 100) }
 
 const show = ref(false)
 
@@ -13,7 +15,7 @@ function open() {
 
 defineExpose({ open })
 
-type ToggleKey = 'tagsView' | 'sidebarLogo' | 'sidebarInverse' | 'footerVisible' | 'dynamicTitle'
+type ToggleKey = 'tagsView' | 'sidebarLogo' | 'sidebarInverse' | 'footerVisible' | 'dynamicTitle' | 'reducedMotion' | 'debugMode' | 'virtualAvatars'
 type CustomColorKey = 'customPrimary' | 'customSuccess' | 'customWarning' | 'customInfo'
 
 function onSizeChange(value: UiSize) {
@@ -172,6 +174,94 @@ const customColors: { key: CustomColorKey; label: string }[] = [
             @update:value="(v: boolean) => settingsStore.changeSetting('forceDesktop', v)"
           />
         </div>
+
+        <div class="field">
+          <span class="field-label-wrap">
+            <span class="field-label">减少动画</span>
+            <span class="field-desc">关闭打字机、呼吸灯与全局过渡动效；首次默认跟随系统</span>
+          </span>
+          <n-switch
+            :value="settingsStore.reducedMotion"
+            size="small"
+            @update:value="(v: boolean) => onToggleChange('reducedMotion', v)"
+          />
+        </div>
+
+        <div class="field">
+          <span class="field-label-wrap">
+            <span class="field-label">调试模式</span>
+            <span class="field-desc">模型输出旁显示请求与响应，可能包含 AI 私牌</span>
+          </span>
+          <n-switch
+            :value="settingsStore.debugMode"
+            size="small"
+            @update:value="(v: boolean) => onToggleChange('debugMode', v)"
+          />
+        </div>
+      </section>
+
+      <!-- 分区：游戏 -->
+      <section class="settings-section">
+        <h3 class="section-title">游戏</h3>
+        <div class="field">
+          <span class="field-label-wrap">
+            <span class="field-label">棋盘虚拟形象</span>
+            <span class="field-desc">在玩家与 AI 席位显示 Q 版角色；关闭后保留席位文字与牌桌信息</span>
+          </span>
+          <n-switch
+            :value="settingsStore.virtualAvatars"
+            size="small"
+            aria-label="棋盘虚拟形象"
+            @update:value="(v: boolean) => onToggleChange('virtualAvatars', v)"
+          />
+        </div>
+        <div class="field field--slider">
+          <span class="field-label-wrap">
+            <span class="field-label">虚拟形象大小</span>
+            <span class="field-desc">80%–300%；席位随容器宽度自适应，过大时自动换行</span>
+          </span>
+          <div class="avatar-size-control">
+            <n-slider
+              :value="Math.round(settingsStore.avatarScale * 100)"
+              :min="avatarRange.min"
+              :max="avatarRange.max"
+              :step="5"
+              :disabled="!settingsStore.virtualAvatars"
+              aria-label="虚拟形象大小"
+              @update:value="(v: number) => settingsStore.changeSetting('avatarScale', v / 100)"
+            />
+            <span class="avatar-size-value">{{ Math.round(settingsStore.avatarScale * 100) }}%</span>
+          </div>
+          <div class="avatar-size-presets" role="group" aria-label="虚拟形象快捷尺寸">
+            <button
+              v-for="value in avatarPresets"
+              :key="value"
+              type="button"
+              :disabled="!settingsStore.virtualAvatars"
+              :aria-pressed="Math.round(settingsStore.avatarScale * 100) === value * 100"
+              @click="settingsStore.changeSetting('avatarScale', value)"
+            >
+              {{ value * 100 }}%
+            </button>
+          </div>
+        </div>
+        <div class="field field--slider">
+          <span class="field-label-wrap">
+            <span class="field-label">棋盘背景透明度</span>
+            <span class="field-desc">0%–100%；调节对局、回放与文字冒险页的等距几何背景装饰浓度</span>
+          </span>
+          <div class="avatar-size-control">
+            <n-slider
+              :value="settingsStore.backdropOpacity"
+              :min="BACKDROP_OPACITY_MIN"
+              :max="BACKDROP_OPACITY_MAX"
+              :step="5"
+              aria-label="棋盘背景透明度"
+              @update:value="(v: number) => settingsStore.changeSetting('backdropOpacity', v)"
+            />
+            <span class="avatar-size-value">{{ settingsStore.backdropOpacity }}%</span>
+          </div>
+        </div>
       </section>
 
       <!-- 底部：重置默认 -->
@@ -221,6 +311,66 @@ const customColors: { key: CustomColorKey; label: string }[] = [
 .field-desc {
   font-size: 11px;
   color: var(--ql-text-muted);
+}
+
+// 虚拟形象缩放：纵向标签 + 滑杆 + 快捷档位，关闭形象时禁用
+.field--slider {
+  flex-direction: column;
+  align-items: stretch;
+  gap: 6px;
+  padding: 8px 0;
+}
+
+.avatar-size-control {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+}
+
+.avatar-size-control :deep(.n-slider) {
+  flex: 1;
+  min-width: 0;
+}
+
+.avatar-size-value {
+  width: 44px;
+  text-align: right;
+  color: var(--ql-text-secondary);
+  font: 12px 'JetBrains Mono', monospace;
+  font-variant-numeric: tabular-nums;
+}
+
+.avatar-size-presets {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.avatar-size-presets button {
+  min-height: 30px;
+  padding: 2px 8px;
+  border: 1px solid var(--ql-border);
+  border-radius: 6px;
+  background: var(--ql-bg);
+  color: var(--ql-text-secondary);
+  font-size: 11px;
+  cursor: pointer;
+}
+
+.avatar-size-presets button:hover:not(:disabled) {
+  border-color: var(--ql-primary-hover);
+}
+
+.avatar-size-presets button[aria-pressed="true"] {
+  border-color: var(--ql-primary);
+  color: var(--ql-primary);
+  background: var(--ql-bg-muted);
+}
+
+.avatar-size-presets button:disabled {
+  opacity: .55;
+  cursor: default;
 }
 
 // 自定义配色组：四个拾色器纵向排列

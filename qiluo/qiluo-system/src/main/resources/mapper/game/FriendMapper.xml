@@ -1,0 +1,246 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "https://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.qiluo.system.game.mapper.FriendMapper">
+  <resultMap id="user" type="com.qiluo.system.game.domain.FriendRows$User">
+    <id property="userId" column="user_id"/>
+    <result property="status" column="status"/>
+    <result property="delFlag" column="del_flag"/>
+    <result property="nickName" column="nick_name"/>
+    <result property="avatar" column="avatar"/>
+  </resultMap>
+  <resultMap id="friendUser" type="com.qiluo.system.game.domain.FriendRows$FriendUser">
+    <id property="userId" column="user_id"/>
+    <result property="nickName" column="nick_name"/>
+    <result property="avatar" column="avatar"/>
+    <result property="createdAt" column="create_time"/>
+  </resultMap>
+  <resultMap id="searchRow" type="com.qiluo.system.game.domain.FriendRows$FriendUser">
+    <id property="userId" column="user_id"/>
+    <result property="nickName" column="nick_name"/>
+    <result property="avatar" column="avatar"/>
+  </resultMap>
+  <resultMap id="invite" type="com.qiluo.system.game.domain.FriendRows$Invite">
+    <id property="id" column="id"/>
+    <result property="roomId" column="room_id"/>
+    <result property="roomCode" column="room_code"/>
+    <result property="gameType" column="game_type"/>
+    <result property="fromUserId" column="from_user_id"/>
+    <result property="fromNickName" column="from_nick_name"/>
+    <result property="fromAvatar" column="from_avatar"/>
+    <result property="createdAt" column="create_time"/>
+  </resultMap>
+  <resultMap id="sentInvite" type="com.qiluo.system.game.domain.FriendRows$SentInvite">
+    <id property="id" column="id"/>
+    <result property="roomId" column="room_id"/>
+    <result property="roomCode" column="room_code"/>
+    <result property="toUserId" column="to_user_id"/>
+    <result property="toNickName" column="to_nick_name"/>
+    <result property="toAvatar" column="to_avatar"/>
+    <result property="createdAt" column="create_time"/>
+  </resultMap>
+  <resultMap id="inviteTarget" type="com.qiluo.system.game.domain.FriendRows$InviteTarget">
+    <id property="id" column="id"/>
+    <result property="roomId" column="room_id"/>
+    <result property="fromUserId" column="from_user_id"/>
+    <result property="toUserId" column="to_user_id"/>
+    <result property="createTime" column="create_time"/>
+    <result property="updateTime" column="update_time"/>
+  </resultMap>
+
+  <sql id="userColumns">user_id,status,del_flag,nick_name,avatar</sql>
+
+  <select id="lockUser" resultMap="user">
+    SELECT <include refid="userColumns"/> FROM sys_user WHERE user_id=#{userId} FOR UPDATE
+  </select>
+  <select id="user" resultMap="user">
+    SELECT <include refid="userColumns"/> FROM sys_user WHERE user_id=#{userId}
+  </select>
+
+  <select id="friends" resultMap="friendUser">
+    SELECT f.friend_id AS user_id,COALESCE(u.nick_name,'已注销玩家') AS nick_name,
+      u.avatar,f.create_time
+    FROM game_friend f
+    JOIN sys_user u ON u.user_id=f.friend_id AND u.status='0' AND u.del_flag='0'
+    WHERE f.user_id=#{me}
+    ORDER BY f.create_time DESC,f.friend_id ASC
+    LIMIT 200
+  </select>
+  <select id="friendExists" resultType="int">
+    SELECT COUNT(*) FROM game_friend WHERE user_id=#{userId} AND friend_id=#{friendId}
+  </select>
+  <select id="friendCount" resultType="int">
+    SELECT COUNT(*) FROM game_friend WHERE user_id=#{userId}
+  </select>
+  <insert id="insertFriend">
+    INSERT INTO game_friend(user_id,friend_id,create_time)
+    VALUES(#{userId},#{friendId},#{now})
+  </insert>
+  <delete id="deleteFriend">
+    DELETE FROM game_friend WHERE user_id=#{userId} AND friend_id=#{friendId}
+  </delete>
+
+  <select id="incomingRequests" resultMap="friendUser">
+    SELECT r.from_user_id AS user_id,COALESCE(u.nick_name,'已注销玩家') AS nick_name,
+      u.avatar,r.create_time
+    FROM game_friend_request r
+    JOIN sys_user u ON u.user_id=r.from_user_id AND u.status='0' AND u.del_flag='0'
+    WHERE r.to_user_id=#{me}
+    ORDER BY r.create_time DESC,r.from_user_id ASC
+    LIMIT 100
+  </select>
+  <select id="outgoingRequests" resultMap="friendUser">
+    SELECT r.to_user_id AS user_id,COALESCE(u.nick_name,'已注销玩家') AS nick_name,
+      u.avatar,r.create_time
+    FROM game_friend_request r
+    JOIN sys_user u ON u.user_id=r.to_user_id AND u.status='0' AND u.del_flag='0'
+    WHERE r.from_user_id=#{me}
+    ORDER BY r.create_time DESC,r.to_user_id ASC
+    LIMIT 100
+  </select>
+  <select id="requestCountTo" resultType="int">
+    SELECT COUNT(*)
+    FROM game_friend_request r
+    JOIN sys_user u ON u.user_id=r.from_user_id AND u.status='0' AND u.del_flag='0'
+    WHERE r.to_user_id=#{me}
+  </select>
+  <select id="requestCountFrom" resultType="int">
+    SELECT COUNT(*)
+    FROM game_friend_request r
+    JOIN sys_user u ON u.user_id=r.to_user_id AND u.status='0' AND u.del_flag='0'
+    WHERE r.from_user_id=#{me}
+  </select>
+  <select id="requestExists" resultType="int">
+    SELECT COUNT(*) FROM game_friend_request WHERE from_user_id=#{from} AND to_user_id=#{to}
+  </select>
+  <insert id="insertRequest">
+    INSERT INTO game_friend_request(from_user_id,to_user_id,create_time,update_time)
+    VALUES(#{from},#{to},#{now},#{now})
+  </insert>
+  <delete id="deleteRequest">
+    DELETE FROM game_friend_request WHERE from_user_id=#{from} AND to_user_id=#{to}
+  </delete>
+  <delete id="deleteRequestsBetween">
+    DELETE FROM game_friend_request
+    WHERE (from_user_id=#{a} AND to_user_id=#{b})
+      OR (from_user_id=#{b} AND to_user_id=#{a})
+  </delete>
+
+  <select id="searchPlayers" resultMap="searchRow">
+    SELECT u.user_id,COALESCE(u.nick_name,'已注销玩家') AS nick_name,u.avatar
+    FROM sys_user u
+    WHERE u.del_flag='0' AND u.status='0' AND u.user_id&lt;&gt;#{me}
+      AND (u.nick_name LIKE CONCAT('%',#{pattern},'%') ESCAPE '!'
+        OR (#{exactId,jdbcType=BIGINT} IS NOT NULL AND u.user_id=#{exactId,jdbcType=BIGINT}))
+    ORDER BY (u.user_id=#{exactId,jdbcType=BIGINT}) DESC,u.user_id ASC
+    LIMIT 21
+  </select>
+  <select id="friendIdsAmong" resultType="long">
+    SELECT friend_id FROM game_friend
+    WHERE user_id=#{me} AND friend_id IN
+    <foreach collection="ids" item="id" open="(" separator="," close=")">#{id}</foreach>
+  </select>
+  <select id="outgoingRequestIds" resultType="long">
+    SELECT to_user_id FROM game_friend_request
+    WHERE from_user_id=#{me} AND to_user_id IN
+    <foreach collection="ids" item="id" open="(" separator="," close=")">#{id}</foreach>
+  </select>
+  <select id="incomingRequestIds" resultType="long">
+    SELECT from_user_id FROM game_friend_request
+    WHERE to_user_id=#{me} AND from_user_id IN
+    <foreach collection="ids" item="id" open="(" separator="," close=")">#{id}</foreach>
+  </select>
+
+  <select id="presenceInMatch" resultType="long">
+    SELECT DISTINCT p.user_id
+    FROM game_match_player p
+    JOIN game_match m ON m.id=p.match_id AND m.status='PLAYING'
+    WHERE p.user_id IN
+    <foreach collection="ids" item="id" open="(" separator="," close=")">#{id}</foreach>
+      AND COALESCE(JSON_UNQUOTE(JSON_EXTRACT(m.payload,'$.arena')),'SOLO')='MULTI'
+      AND m.update_time &gt;= #{since}
+  </select>
+  <select id="presenceInQueue" resultType="long">
+    SELECT user_id FROM game_match_queue
+    WHERE user_id IN
+    <foreach collection="ids" item="id" open="(" separator="," close=")">#{id}</foreach>
+      AND last_seen &gt;= #{since}
+  </select>
+  <select id="presenceInRoom" resultType="long">
+    SELECT DISTINCT rm.user_id
+    FROM game_room_member rm
+    JOIN game_room r ON r.id=rm.room_id AND r.status IN ('WAITING','COUNTDOWN')
+    WHERE rm.user_id IN
+    <foreach collection="ids" item="id" open="(" separator="," close=")">#{id}</foreach>
+      AND rm.last_seen &gt;= #{since}
+  </select>
+
+  <sql id="validInviteJoin">
+    FROM game_room_invite i
+    JOIN game_room r ON r.id=i.room_id AND r.status='WAITING'
+      AND (SELECT COUNT(*) FROM game_room_member m WHERE m.room_id=r.id) &lt; r.players
+    JOIN sys_user uf ON uf.user_id=i.from_user_id AND uf.status='0' AND uf.del_flag='0'
+    JOIN sys_user ut ON ut.user_id=i.to_user_id AND ut.status='0' AND ut.del_flag='0'
+    JOIN game_friend f ON f.user_id=i.from_user_id AND f.friend_id=i.to_user_id
+  </sql>
+  <select id="invites" resultMap="invite">
+    SELECT i.id,i.room_id,r.code AS room_code,r.game_type,i.from_user_id,
+      COALESCE(uf.nick_name,'已注销玩家') AS from_nick_name,uf.avatar AS from_avatar,
+      i.create_time
+    <include refid="validInviteJoin"/>
+    WHERE i.to_user_id=#{me}
+    ORDER BY i.create_time DESC,i.id ASC
+    LIMIT 100
+  </select>
+  <select id="sentInvites" resultMap="sentInvite">
+    SELECT i.id,i.room_id,r.code AS room_code,i.to_user_id,
+      COALESCE(ut.nick_name,'已注销玩家') AS to_nick_name,ut.avatar AS to_avatar,
+      i.create_time
+    <include refid="validInviteJoin"/>
+    WHERE i.from_user_id=#{me}
+    ORDER BY i.create_time DESC,i.id ASC
+    LIMIT 100
+  </select>
+  <select id="inviteCountTo" resultType="int">
+    SELECT COUNT(*)
+    <include refid="validInviteJoin"/>
+    WHERE i.to_user_id=#{me}
+  </select>
+  <select id="inviteCountFrom" resultType="int">
+    SELECT COUNT(*)
+    <include refid="validInviteJoin"/>
+    WHERE i.from_user_id=#{me}
+  </select>
+  <select id="inviteTarget" resultMap="inviteTarget">
+    SELECT id,room_id,from_user_id,to_user_id,create_time,update_time
+    FROM game_room_invite
+    WHERE room_id=#{roomId} AND to_user_id=#{to}
+  </select>
+  <select id="lockInvite" resultMap="inviteTarget">
+    SELECT id,room_id,from_user_id,to_user_id,create_time,update_time
+    FROM game_room_invite
+    WHERE room_id=#{roomId} AND to_user_id=#{to}
+    FOR UPDATE
+  </select>
+  <delete id="deleteStaleInvites">
+    DELETE i FROM game_room_invite i
+    LEFT JOIN game_room r ON r.id=i.room_id
+    WHERE i.from_user_id=#{owner}
+      AND (r.id IS NULL OR r.status &lt;&gt; 'WAITING')
+  </delete>
+  <insert id="insertInvite" useGeneratedKeys="true" keyProperty="id" keyColumn="id">
+    INSERT INTO game_room_invite(room_id,from_user_id,to_user_id,create_time,update_time)
+    VALUES(#{roomId},#{fromUserId},#{toUserId},#{createTime},#{updateTime})
+  </insert>
+  <delete id="deleteInvite">
+    DELETE FROM game_room_invite WHERE room_id=#{roomId} AND to_user_id=#{to}
+  </delete>
+  <delete id="deleteInviteBySender">
+    DELETE FROM game_room_invite
+    WHERE room_id=#{roomId} AND from_user_id=#{from} AND to_user_id=#{to}
+  </delete>
+  <delete id="deleteInvitesBetween">
+    DELETE FROM game_room_invite
+    WHERE (from_user_id=#{a} AND to_user_id=#{b})
+      OR (from_user_id=#{b} AND to_user_id=#{a})
+  </delete>
+</mapper>

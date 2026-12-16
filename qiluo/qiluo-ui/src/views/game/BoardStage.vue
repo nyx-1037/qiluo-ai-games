@@ -9,8 +9,10 @@ import XiangqiBoard from '@/components/game/XiangqiBoard.vue'
 import GoBoard from '@/components/game/GoBoard.vue'
 import CheckersBoard from '@/components/game/CheckersBoard.vue'
 import WerewolfChat from '@/components/game/WerewolfChat.vue'
+import type { BoardThemeKey } from '@/components/game/boardThemes'
+import { DEFAULT_BOARD_THEME } from '@/components/game/boardThemes'
 import { cardPattern, suggestCards } from './cardHints'
-const props = defineProps<{ state: GameState; seats: GameSeat[]; humanSeat: number; disabled?: boolean; busy?: boolean; readonly?: boolean; reducedMotion?: boolean }>()
+const props = withDefaults(defineProps<{ state: GameState; seats: GameSeat[]; humanSeat: number; disabled?: boolean; busy?: boolean; readonly?: boolean; reducedMotion?: boolean; theme?: BoardThemeKey }>(), { theme: DEFAULT_BOARD_THEME })
 const emit = defineEmits<{ action: [action: GameAction] }>()
 const selected = ref<number[]>([])
 const hintMessage = ref('')
@@ -28,12 +30,14 @@ watch(selected, () => { hintMessage.value = '' }, { flush: 'sync' })
 </script>
 
 <template>
-  <gomoku-board v-if="state.type === 'GOMOKU'" v-bind="props" @action="emit('action', $event)" />
-  <doudizhu-board v-else-if="state.type === 'DOUDIZHU'" v-bind="props" v-model:selected="selected" :selection-label="label" :hint-message="hintMessage" @action="emit('action', $event)" @hint="hint" />
-  <aeroplane-board v-else-if="state.type === 'AEROPLANE'" v-bind="props" @action="emit('action', $event)" />
-  <monopoly-board v-else-if="state.type === 'MONOPOLY'" v-bind="props" @action="emit('action', $event)" />
-  <xiangqi-board v-else-if="state.type === 'XIANGQI'" v-bind="props" @action="emit('action', $event)" />
-  <go-board v-else-if="state.type === 'GO'" v-bind="props" @action="emit('action', $event)" />
-  <checkers-board v-else-if="state.type === 'CHECKERS'" v-bind="props" @action="emit('action', $event)" />
-  <werewolf-chat v-else-if="state.type === 'WEREWOLF'" v-bind="props" @action="emit('action', $event)" />
+  <div class="ql-board-skin" :data-board-theme="theme" :data-game="state.type">
+    <gomoku-board v-if="state.type === 'GOMOKU'" v-bind="props" @action="emit('action', $event)" />
+    <doudizhu-board v-else-if="state.type === 'DOUDIZHU'" v-bind="props" v-model:selected="selected" :selection-label="label" :hint-message="hintMessage" @action="emit('action', $event)" @hint="hint" />
+    <aeroplane-board v-else-if="state.type === 'AEROPLANE'" v-bind="props" @action="emit('action', $event)" />
+    <monopoly-board v-else-if="state.type === 'MONOPOLY'" v-bind="props" @action="emit('action', $event)"><template #activity><slot name="activity" /></template></monopoly-board>
+    <xiangqi-board v-else-if="state.type === 'XIANGQI'" v-bind="props" @action="emit('action', $event)" />
+    <go-board v-else-if="state.type === 'GO'" v-bind="props" @action="emit('action', $event)" />
+    <checkers-board v-else-if="state.type === 'CHECKERS'" v-bind="props" @action="emit('action', $event)" />
+    <werewolf-chat v-else-if="state.type === 'WEREWOLF'" v-bind="props" @action="emit('action', $event)" />
+  </div>
 </template>

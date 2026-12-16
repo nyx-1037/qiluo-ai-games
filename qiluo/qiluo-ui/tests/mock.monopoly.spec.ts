@@ -94,6 +94,7 @@ describe('simulated MONOPOLY 初始地图、moneycent 与回合', () => {
   it('买地准确扣款并交接；错误地产与余额不足拒绝且不污染原局面', () => {
     const position = initial('monopoly-buy')
     rejected(position, { type: 'BUY_PROPERTY', propertyId: 6 })
+    rejected(position, { type: 'BUY_PROPERTY', propertyId: 8, extra: 1 })
     const next = step(position, { type: 'BUY_PROPERTY', propertyId: 8 })
     expect(estate(next).tiles[8]!.owner).toBe(0)
     expect(estate(next).players[0]!.cash).toBe(140000)
@@ -102,6 +103,23 @@ describe('simulated MONOPOLY 初始地图、moneycent 与回合', () => {
     expect(estate(position).tiles[8]!.owner).toBe(-1)
     estate(position).players[0]!.cash = 9999
     rejected(position, { type: 'BUY_PROPERTY', propertyId: 8 })
+  })
+
+  it('BUY_PROPERTY 可省略 propertyId（取当前 purchaseTile）；显式错误编号与未知键仍 400', () => {
+    const position = initial('monopoly-buy')
+    rejected(position, { type: 'BUY_PROPERTY', propertyId: 9 })
+    rejected(position, { type: 'BUY_PROPERTY', propertyId: '8' })
+    rejected(position, { type: 'BUY_PROPERTY', propertyId: null })
+    rejected(position, { type: 'BUY_PROPERTY', extra: 1 })
+    rejected(initial('normal'), { type: 'BUY_PROPERTY' })
+    const next = step(position, { type: 'BUY_PROPERTY' })
+    expect(estate(next).tiles[8]!.owner).toBe(0)
+    expect(estate(next).players[0]!.cash).toBe(140000)
+    expect(estate(next)).toMatchObject({ turnOwner: 1, purchaseTile: -1 })
+    expect(next.state).toMatchObject({ turn: 1, phase: 'MANAGEMENT' })
+    // 原局面不被污染：仍可正常购买。
+    expect(estate(position).tiles[8]!.owner).toBe(-1)
+    expect(step(position, { type: 'BUY_PROPERTY' }).state).toMatchObject({ phase: 'MANAGEMENT', turn: 1 })
   })
 
   it('拒买拍卖保留回合归属、轮流响应并跳过最高报价方，只收赢家报价', () => {
@@ -143,8 +161,9 @@ describe('simulated MONOPOLY 初始地图、moneycent 与回合', () => {
 
   it.each([
     { type: 'ESTATE_ROLL', dice: [6, 6] }, { type: 'FINISH_MANAGEMENT', userId: 1 },
-    { type: 'BUY_PROPERTY' }, { type: 'BUY_PROPERTY', propertyId: 40 },
-    { type: 'BUY_PROPERTY', propertyId: '8' }, { type: 'TRANSFER_MORTGAGE_CHOICE', propertyId: 5, redeem: 'true' },
+    { type: 'BUY_PROPERTY', propertyId: 40 }, { type: 'BUY_PROPERTY', propertyId: 6 },
+    { type: 'BUY_PROPERTY', propertyId: '8' }, { type: 'BUY_PROPERTY', propertyId: 8, extra: 1 },
+    { type: 'DECLINE_PURCHASE', propertyId: 8 }, { type: 'TRANSFER_MORTGAGE_CHOICE', propertyId: 5, redeem: 'true' },
     { type: 'ROLL' }, { type: 'PAY_DEBT' }, null,
   ])('拒绝越权字段、未知或不完整动作 %#', (action) => {
     rejected(initial('monopoly-buy'), action)
@@ -422,7 +441,8 @@ describe('simulated MONOPOLY 完整 mock 接口链路', () => {
     expect(match.state.ruleVersion).toBe(detail.ruleVersion)
     expect(match.seats).toHaveLength(agents + 1)
     expect(match.state.monopoly!.players).toHaveLength(agents + 1)
-    expect(data<GameMatch[]>(request('GET', '/game/matches'))).toEqual([match])
+    // mock-player 混合列表另含种子冒险存档 simulated-adventure；本用例只核对新建对局。
+    expect(data<GameMatch[]>(request('GET', '/game/matches')).filter((item) => item.id !== 'simulated-adventure')).toEqual([match])
     expect(get(match)).toEqual(match)
     expectPublic(match.state)
     const saved = structuredClone(match)
@@ -449,6 +469,13 @@ describe('simulated MONOPOLY 完整 mock 接口链路', () => {
     expect(act(second, { type: 'BUY_PROPERTY', propertyId: 9 }, 'retry').status).toBe(400)
     expect(get(second)).toEqual(second)
     expect(data<GameMatch>(act(second, { type: 'BUY_PROPERTY', propertyId: 8 }, 'retry')).version).toBe(1)
+    // 契约允许 BUY_PROPERTY 省略 propertyId：取当前待购地产并完成扣款过户。
+    const third = create('monopoly-buy')
+    const auto = data<GameMatch>(act(third, { type: 'BUY_PROPERTY' }, 'default-buy'))
+    expect(auto).toMatchObject({ version: 1, status: 'PLAYING' })
+    expect(auto.state.monopoly!.tiles[8]!.owner).toBe(0)
+    expect(auto.state.monopoly!.players[0]!.cash).toBe(140000)
+    expect(auto.moves[0]?.action).toEqual({ type: 'BUY_PROPERTY' })
   })
 
   it('拒买后人类报价与 AI 退出逐步交接，GET 不驱动任务，LOCAL 不记模型费用', () => {

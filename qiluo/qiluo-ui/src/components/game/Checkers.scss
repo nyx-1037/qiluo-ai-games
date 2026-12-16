@@ -1,141 +1,246 @@
-// 跳棋语义色全部继承站点主题；中国跳棋与国际跳棋共用同一套外壳与按钮。
 .ql-checkers {
-  --ck-frame: color-mix(in srgb, var(--ql-warning) 14%, var(--ql-bg));
-  --ck-face: color-mix(in srgb, var(--ql-warning) 6%, var(--ql-bg));
-  --ck-edge: color-mix(in srgb, var(--ql-text-secondary) 34%, var(--ck-face));
-  --ck-inset: color-mix(in srgb, var(--ql-text-secondary) 22%, transparent);
-  --ck-team-a: var(--ql-game-team-0);
-  --ck-team-b: var(--ql-game-team-1);
   container: ql-checkers / inline-size;
-  width: 100%; max-width: 680px; min-width: 0; margin: 0 auto;
-  color: var(--ql-text); font-size: 13px; line-height: 1.6;
-
-  *, *::before, *::after { box-sizing: border-box; }
-  p { margin: 0; overflow-wrap: anywhere; }
-  button { font: inherit; touch-action: manipulation; }
-  button:focus-visible { outline: 2px solid var(--ql-ring); outline-offset: 2px; }
-
-  .ql-checkers-caption { margin-bottom: 8px; }
-  .ql-checkers-caption > div { display: flex; flex-wrap: wrap; align-items: center; gap: 12px; }
-  .ql-checkers-caption strong { color: var(--ql-text); font-size: 16px; }
-  .ql-checkers-caption > div > span { color: var(--ql-text-secondary); font-size: 11px; }
-  .ql-checkers-status { border-left: 3px solid var(--ql-primary); background: var(--ql-game-soft); border-radius: 4px; padding: 9px 12px; }
-
-  // 信息区在窄屏换行，不压缩棋盘可用宽度。
-  .ql-checkers-progress { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; margin: 10px 0; }
-  .ql-checkers-bar { display: grid; gap: 4px; min-width: 0; padding: 8px 10px; border: 1px solid var(--ql-border); border-radius: 8px; background: var(--ql-bg); }
-  .ql-checkers-bar-label { display: flex; justify-content: space-between; gap: 8px; color: var(--ql-text-secondary); font-size: 11px; overflow-wrap: anywhere; }
-  .ql-checkers-bar-label strong { color: var(--ql-text); font-size: 12px; }
-  .ql-checkers-track { height: 6px; overflow: hidden; border-radius: 99px; background: var(--ql-bg-muted); }
-  .ql-checkers-fill { height: 100%; border-radius: inherit; background: var(--ck-team-a); transition: width .2s ease; }
-  .ql-checkers-fill.rival { background: var(--ck-team-b); }
-
-  .ql-checkers-record { margin-top: 12px; padding: 10px 12px; }
-  .ql-checkers-record strong { margin-right: 6px; font-size: 12px; }
-  .ql-checkers-record .ql-muted { font-size: 11px; }
-
-  .ql-checkers-overlay { position: absolute; inset: 0; z-index: 3; width: 100%; height: 100%; pointer-events: none; }
-  .ql-checkers-overlay polyline { fill: none; stroke-linecap: round; stroke-linejoin: round; }
-  .ql-checkers-overlay polyline.draft { stroke: var(--ql-primary); stroke-width: .09; stroke-dasharray: .2 .14; }
-  .ql-checkers-overlay polyline.last { stroke: color-mix(in srgb, var(--ql-text-secondary) 70%, transparent); stroke-width: .07; stroke-dasharray: .14 .12; }
-
-  .ql-checkers-controls { gap: 8px; }
-  .ql-checkers-hint { min-width: 0; overflow-wrap: anywhere; }
-  .ql-checkers-hint strong { display: block; font-size: 12px; }
-  .ql-checkers-hint .ql-muted { margin-top: 2px; font-size: 11px; }
-  .ql-checkers-controls > .ql-actions { flex: 1 1 100%; justify-content: flex-end; }
-  .ql-checkers-button { min-height: 44px; padding: 8px 12px; border: 1px solid var(--ql-border); border-radius: 6px; background: var(--ql-bg); color: var(--ql-text); cursor: pointer; transition: border-color .14s, background-color .14s; }
-  .ql-checkers-button:hover:not(:disabled) { border-color: var(--ql-primary); background: var(--ql-game-soft); }
-  .ql-checkers-button:disabled { cursor: not-allowed; opacity: .55; }
-  .ql-checkers-primary { border-color: var(--ql-primary); background: var(--ql-game-soft); color: var(--ql-primary); font-weight: 600; }
+  min-width: 0;
+  max-width: 680px;
+  margin: 0 auto;
 }
+.ql-checkers-caption strong { font-size: 14px; }
+.ql-checkers-caption span { display: block; color: var(--ql-text-secondary); font-size: 11px; }
 
-/* 中国跳棋：星盘、凹洞与带光泽的弹珠；有效洞位完全来自服务端棋盘。 */
-.ql-cn {
-  .ql-cn-surface {
-    position: relative; width: 100%; aspect-ratio: 1; overflow: hidden; border: 1px solid var(--ck-edge); border-radius: 12px;
-    background: radial-gradient(circle at 50% 45%, color-mix(in srgb, var(--ql-warning) 16%, transparent), transparent 72%), var(--ck-face);
-  }
-  .ql-cn-star { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; }
-  .ql-cn-star polygon { fill: color-mix(in srgb, var(--ql-warning) 12%, transparent); stroke: var(--ck-edge); stroke-width: .35; }
-  .ql-cn-grid { position: absolute; inset: 0; display: grid; grid-template: repeat(17, minmax(0, 1fr)) / repeat(17, minmax(0, 1fr)); }
-  .ql-cn-hole { position: relative; display: grid; place-items: center; width: 100%; height: 100%; min-width: 0; min-height: 0; padding: 0; border: 0; background: none; cursor: pointer; }
-  // 17×17 星盘随容器缩放后单洞不足 26px，用透明外扩把触控热区放大到约 1.44 格。
-  .ql-cn-hole::before { content: ''; position: absolute; inset: -22%; }
-  .ql-cn-hole[aria-disabled='true'] { cursor: default; }
-  .ql-cn-hole:focus-visible { outline-offset: -2px; }
-  .ql-cn-face {
-    position: relative; display: grid; place-items: center; width: 84%; height: 84%; border-radius: 50%; pointer-events: none;
-    background: radial-gradient(circle at 38% 30%, color-mix(in srgb, var(--ck-edge) 10%, var(--ck-face)), color-mix(in srgb, var(--ck-edge) 28%, var(--ck-face)) 72%);
-    box-shadow: inset 0 1px 2px var(--ck-inset);
-  }
-  .ql-cn-face.zone-start { box-shadow: inset 0 0 0 2px color-mix(in srgb, var(--ck-team-a) 45%, transparent), inset 0 1px 2px var(--ck-inset); }
-  .ql-cn-face.zone-goal { box-shadow: inset 0 0 0 2px color-mix(in srgb, var(--ck-team-b) 45%, transparent), inset 0 1px 2px var(--ck-inset); }
-  .ql-cn-marble {
-    position: relative; display: block; width: 92%; height: 92%; border-radius: 50%;
-    border: 1px solid color-mix(in srgb, var(--ql-text-secondary) 30%, transparent);
-    box-shadow: 0 1px 3px var(--ck-inset), inset 0 -2px 4px color-mix(in srgb, var(--ql-text-secondary) 22%, transparent);
-  }
-  .ql-cn-marble::after { content: ''; position: absolute; left: 22%; top: 16%; width: 30%; height: 20%; border-radius: 50%; background: color-mix(in srgb, var(--ql-bg) 62%, transparent); }
-  .ql-cn-marble.side-a { background: radial-gradient(circle at 32% 26%, color-mix(in srgb, var(--ck-team-a) 38%, var(--ql-bg)), var(--ck-team-a) 52%, color-mix(in srgb, var(--ck-team-a) 72%, var(--ql-text))); }
-  .ql-cn-marble.side-b { background: radial-gradient(circle at 32% 26%, color-mix(in srgb, var(--ck-team-b) 38%, var(--ql-bg)), var(--ck-team-b) 52%, color-mix(in srgb, var(--ck-team-b) 72%, var(--ql-text))); }
-  .ql-cn-selected { position: absolute; inset: 0; border: 2px solid var(--ql-primary); border-radius: 50%; }
-  .ql-cn-target { position: absolute; top: 36%; left: 36%; width: 28%; height: 28%; border-radius: 50%; background: var(--ql-primary); box-shadow: 0 0 0 3px color-mix(in srgb, var(--ql-primary) 24%, transparent); }
-  .ql-cn-path-dot { position: absolute; top: 40%; left: 40%; width: 20%; height: 20%; border-radius: 50%; border: 2px solid var(--ql-primary); }
-  .ql-cn-last { position: absolute; inset: -4%; border: 2px solid var(--ql-text-secondary); border-radius: 50%; }
-  .ql-cn-last-dot { position: absolute; top: 42%; left: 42%; width: 16%; height: 16%; border-radius: 50%; background: var(--ql-text-secondary); }
+.ql-checkers-progress {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px;
+  margin: 0 0 10px;
 }
+.ql-checkers-bar { display: grid; gap: 4px; padding: 8px 10px; border: 1px solid var(--ql-border); border-radius: 8px; background: var(--ql-bg); }
+.ql-checkers-bar-label { display: flex; justify-content: space-between; gap: 8px; color: var(--ql-text-secondary); font-size: 10px; }
+.ql-checkers-bar-label strong { color: var(--ql-text); font-size: 12px; }
+.ql-checkers-track { height: 6px; overflow: hidden; border-radius: 99px; background: var(--ql-bg-muted); }
+.ql-checkers-fill { height: 100%; border-radius: inherit; background: var(--ql-primary); transition: width .2s ease; }
+.ql-checkers-fill.p1 { background: var(--ql-success); }
 
-/* 国际跳棋：8×8 深浅木盘、普通子与王棋冠冕。 */
-.ql-dr {
-  .ql-dr-status { display: flex; flex-wrap: wrap; gap: 4px 14px; align-items: center; margin-top: 8px; color: var(--ql-text-secondary); font-size: 11px; overflow-wrap: anywhere; }
-  .ql-dr-status strong { color: var(--ql-text); }
-  .ql-dr-badge { display: inline-flex; align-items: center; gap: 4px; padding: 2px 8px; border-radius: 99px; background: color-mix(in srgb, var(--ql-danger) 12%, var(--ql-bg)); color: var(--ql-danger); font-size: 11px; }
-  .ql-dr-frame { margin-top: 10px; padding: 10px; border: 1px solid var(--ck-edge); border-radius: 12px; background: var(--ck-frame); }
-  .ql-dr-top-labels { display: grid; grid-template-columns: repeat(8, minmax(0, 1fr)); height: 20px; margin-left: 22px; }
-  .ql-dr-middle { display: flex; align-items: stretch; }
-  .ql-dr-left-labels { display: grid; grid-template-rows: repeat(8, minmax(0, 1fr)); width: 22px; flex: 0 0 22px; }
-  .ql-dr-coord { display: grid; place-items: center; color: var(--ql-text-secondary); font: 10px 'JetBrains Mono', monospace; }
-  .ql-dr-surface { position: relative; flex: 1; min-width: 0; aspect-ratio: 1; overflow: hidden; border: 1px solid var(--ck-edge); border-radius: 4px; }
-  .ql-dr-grid { position: absolute; inset: 0; display: grid; grid-template: repeat(8, minmax(0, 1fr)) / repeat(8, minmax(0, 1fr)); }
-  .ql-dr-cell { position: relative; display: grid; place-items: center; min-width: 0; min-height: 0; }
-  .ql-dr-cell.light { background: color-mix(in srgb, var(--ql-warning) 10%, var(--ql-bg)); }
-  .ql-dr-cell.dark { background: color-mix(in srgb, var(--ql-warning) 36%, var(--ql-bg)); }
-  .ql-dr-playable { position: relative; display: grid; place-items: center; width: 100%; height: 100%; min-width: 0; min-height: 0; padding: 0; border: 0; background: none; cursor: pointer; }
-  .ql-dr-playable[aria-disabled='true'] { cursor: default; }
-  .ql-dr-playable:focus-visible { outline-offset: -2px; }
-  .ql-dr-piece {
-    position: relative; display: grid; place-items: center; width: 78%; height: 78%; border-radius: 50%; pointer-events: none;
-    border: 2px solid color-mix(in srgb, var(--ql-text-secondary) 34%, transparent);
-    box-shadow: 0 2px 4px var(--ck-inset), inset 0 -3px 5px color-mix(in srgb, var(--ql-text-secondary) 22%, transparent);
-  }
-  .ql-dr-piece::before { content: ''; position: absolute; inset: 16%; border: 1px solid color-mix(in srgb, var(--ql-text-secondary) 28%, transparent); border-radius: 50%; }
-  .ql-dr-piece.black { background: radial-gradient(circle at 32% 26%, color-mix(in srgb, var(--ql-game-black) 78%, var(--ql-bg)), var(--ql-game-black) 58%, color-mix(in srgb, var(--ql-game-black) 86%, var(--ql-text))); }
-  .ql-dr-piece.white { background: radial-gradient(circle at 32% 26%, var(--ql-game-white), color-mix(in srgb, var(--ql-game-white) 82%, var(--ql-text-secondary)) 70%, color-mix(in srgb, var(--ql-game-white) 60%, var(--ql-text-secondary))); }
-  .ql-dr-piece.is-promoted { box-shadow: 0 0 0 3px color-mix(in srgb, var(--ql-warning) 60%, transparent), 0 2px 4px var(--ck-inset); }
-  .ql-dr-crown { position: relative; width: 52%; height: 52%; fill: var(--ql-warning); stroke: var(--ql-text); stroke-width: .8; }
-  .ql-dr-selected { position: absolute; inset: 4%; border: 2px solid var(--ql-primary); border-radius: 50%; pointer-events: none; }
-  .ql-dr-target { position: absolute; top: 36%; left: 36%; width: 28%; height: 28%; border-radius: 50%; background: var(--ql-primary); box-shadow: 0 0 0 3px color-mix(in srgb, var(--ql-primary) 24%, transparent); pointer-events: none; }
-  .ql-dr-path-dot { position: absolute; top: 40%; left: 40%; width: 20%; height: 20%; border-radius: 50%; border: 2px solid var(--ql-primary); pointer-events: none; }
-  .ql-dr-last { position: absolute; inset: 3%; border: 2px solid var(--ql-text-secondary); border-radius: 50%; pointer-events: none; }
-  .ql-dr-last-dot { position: absolute; top: 42%; left: 42%; width: 16%; height: 16%; border-radius: 50%; background: var(--ql-text-secondary); pointer-events: none; }
-  .ql-dr-captured { position: absolute; inset: 6%; border: 2px dashed var(--ql-danger); border-radius: 50%; pointer-events: none; }
-  .ql-checkers-overlay polyline.draft { stroke-width: .05; stroke-dasharray: .12 .09; }
-  .ql-checkers-overlay polyline.last { stroke-width: .04; stroke-dasharray: .09 .08; }
-}
+.ql-checkers-hint strong { display: block; font-size: 12px; }
+.ql-checkers-hint .ql-muted { margin-top: 2px; font-size: 11px; }
+.ql-checkers-note { min-height: 18px; margin-top: 4px; color: var(--ql-danger); font-size: 11px; }
+.ql-checkers-controls { gap: 8px; }
 
-// 动画类只在允许动效时挂载；静态模式与系统偏好都直接清空过渡。
-.ql-checkers-anim.ql-cn-marble, .ql-checkers-anim.ql-dr-piece { animation: ql-checkers-in .16s ease-out; }
-.ql-checkers-anim.ql-cn-target, .ql-checkers-anim.ql-dr-target { animation: ql-checkers-pulse 1.2s ease-in-out infinite; }
-.ql-checkers.ql-checkers-static *, .ql-checkers.ql-checkers-static *::before, .ql-checkers.ql-checkers-static *::after { animation: none !important; transition: none !important; }
-@media (prefers-reduced-motion: reduce) {
-  .ql-checkers *, .ql-checkers *::before, .ql-checkers *::after { animation: none !important; transition: none !important; }
+.ql-checkers-scroll { overflow-x: auto; overflow-y: hidden; overscroll-behavior-x: contain; padding: 2px 2px 8px; scrollbar-width: thin; }
+.ql-checkers-frame { position: relative; width: 100%; border-radius: var(--ql-game-radius-lg, 14px); }
+.ql-checkers-plaque { position: absolute; left: 50%; bottom: 5px; transform: translateX(-50%); }
+.ql-checkers-stud { position: absolute; pointer-events: none; }
+.ql-checkers-stud--tl { left: 8px; top: 8px; }
+.ql-checkers-stud--tr { right: 8px; top: 8px; }
+.ql-checkers-stud--bl { left: 8px; bottom: 8px; }
+.ql-checkers-stud--br { right: 8px; bottom: 8px; }
+
+/* 中国跳棋：星盘、凹洞与玻璃弹珠 */
+.ql-cn-frame {
+  min-width: 520px;
+  padding: 12px 12px 22px;
+  border: 1px solid var(--bt-edge);
 }
-@container ql-checkers (max-width: 520px) {
+.ql-cn-surface {
+  position: relative;
+  width: 100%;
+  aspect-ratio: 1;
+  overflow: hidden;
+  border-radius: var(--ql-game-radius, 8px);
+  background:
+    // 几何星盘：三个扇区色相 + 两道同心环，取代木纹渐变。
+    radial-gradient(circle at 50% 50%, transparent 0 30%, color-mix(in srgb, var(--bt-line) 9%, transparent) 30% 30.4%, transparent 30.4% 46%, color-mix(in srgb, var(--bt-line) 7%, transparent) 46% 46.3%, transparent 46.3%),
+    conic-gradient(from -30deg at 50% 50%, color-mix(in srgb, var(--ql-primary) 7%, transparent) 0 60deg, transparent 60deg 120deg, color-mix(in srgb, var(--ql-success) 7%, transparent) 120deg 180deg, transparent 180deg 240deg, color-mix(in srgb, var(--ql-warning) 8%, transparent) 240deg 300deg, transparent 300deg 360deg),
+    var(--bt-face-tinted, var(--bt-face));
+  box-shadow:
+    inset 0 0 0 1px color-mix(in srgb, var(--bt-edge) 55%, transparent),
+    inset 0 2px 10px var(--bt-inset);
+}
+.ql-cn-star { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; }
+.ql-cn-star polygon { fill: color-mix(in srgb, var(--bt-accent) 10%, transparent); stroke: color-mix(in srgb, var(--bt-geo, var(--bt-metal-dark)) 55%, transparent); stroke-width: .5; }
+.ql-cn-star .ql-cn-home { stroke: none; }
+.ql-cn-star .ql-cn-home--a { fill: color-mix(in srgb, var(--ql-primary) 11%, transparent); }
+.ql-cn-star .ql-cn-home--b { fill: color-mix(in srgb, var(--ql-success) 11%, transparent); }
+.ql-cn-star circle { fill: color-mix(in srgb, var(--bt-geo, var(--bt-metal-dark)) 42%, transparent); }
+.ql-cn-star .ql-cn-ring { fill: none; stroke: color-mix(in srgb, var(--bt-line) 26%, transparent); stroke-width: .35; stroke-dasharray: 1.4 1.8; }
+.ql-cn-star .ql-cn-spokes line { stroke: color-mix(in srgb, var(--bt-line) 24%, transparent); stroke-width: .35; }
+.ql-cn-grid { position: absolute; inset: 0; display: grid; grid-template: repeat(17, 1fr) / repeat(17, 1fr); }
+.ql-cn-cell { position: relative; display: grid; place-items: center; min-width: 0; min-height: 0; }
+.ql-cn-hole {
+  position: relative;
+  display: grid;
+  place-items: center;
+  width: 100%;
+  height: 100%;
+  padding: 0;
+  border: 0;
+  background: none;
+  cursor: pointer;
+  touch-action: manipulation;
+}
+.ql-cn-hole:disabled, .ql-cn-hole[aria-disabled="true"] { cursor: default; }
+.ql-cn-hole:focus-visible { outline-offset: -2px !important; }
+.ql-cn-face {
+  position: relative;
+  display: grid;
+  place-items: center;
+  width: 82%;
+  height: 82%;
+  border-radius: 50%;
+  background: radial-gradient(circle at 38% 30%, color-mix(in srgb, var(--bt-line) 10%, var(--bt-face)), color-mix(in srgb, var(--bt-line) 26%, var(--bt-face)) 72%);
+  box-shadow: inset 0 2px 3px var(--bt-inset), inset 0 -1px 1px rgb(255 255 255 / .14);
+}
+.ql-cn-face.goal-a { box-shadow: inset 0 0 0 2px color-mix(in srgb, var(--ql-primary) 55%, transparent), inset 0 2px 3px var(--bt-inset); }
+.ql-cn-face.goal-b { box-shadow: inset 0 0 0 2px color-mix(in srgb, var(--ql-success) 55%, transparent), inset 0 2px 3px var(--bt-inset); }
+.ql-cn-marble {
+  position: relative;
+  display: block;
+  width: 92%;
+  height: 92%;
+  border-radius: 50%;
+  border: 1px solid color-mix(in srgb, var(--bt-depth) 20%, transparent);
+  box-shadow: 0 2px 3px var(--bt-shadow), inset 0 -2px 4px color-mix(in srgb, var(--bt-depth) 22%, transparent);
+  animation: checkers-marble-in .16s ease-out;
+}
+.ql-cn-marble::after {
+  content: '';
+  position: absolute;
+  left: 24%;
+  top: 17%;
+  width: 28%;
+  height: 18%;
+  border-radius: 50%;
+  background: rgb(255 255 255 / .55);
+  filter: blur(.4px);
+}
+.ql-cn-marble.p0 { background: radial-gradient(circle at 32% 26%, color-mix(in srgb, var(--ql-primary) 35%, #fff), var(--ql-primary) 48%, color-mix(in srgb, var(--ql-primary) 62%, #000) 100%); }
+.ql-cn-marble.p1 { background: radial-gradient(circle at 32% 26%, color-mix(in srgb, var(--ql-success) 35%, #fff), var(--ql-success) 48%, color-mix(in srgb, var(--ql-success) 62%, #000) 100%); }
+.ql-cn-selected { position: absolute; inset: 2%; border: 2px solid var(--ql-primary); border-radius: 50%; pointer-events: none; }
+.ql-cn-target {
+  position: absolute;
+  top: 38%;
+  left: 38%;
+  width: 24%;
+  height: 24%;
+  border-radius: 50%;
+  background: var(--ql-primary);
+  box-shadow: 0 0 0 4px color-mix(in srgb, var(--ql-primary) 22%, transparent);
+  pointer-events: none;
+  animation: checkers-target-pulse 1.2s ease-in-out infinite;
+}
+.ql-cn-target.p1 { background: var(--ql-success); box-shadow: 0 0 0 4px color-mix(in srgb, var(--ql-success) 22%, transparent); }
+.ql-cn-path-dot { position: absolute; top: 41%; left: 41%; width: 18%; height: 18%; border-radius: 50%; border: 2px solid var(--ql-primary); pointer-events: none; }
+.ql-cn-ghost {
+  position: absolute;
+  z-index: 6;
+  width: 4.6%;
+  height: 4.6%;
+  border-radius: 50%;
+  transform: translate(-50%, -50%);
+  pointer-events: none;
+  box-shadow: 0 2px 4px var(--bt-shadow);
+}
+.ql-cn-ghost.p0 { background: radial-gradient(circle at 32% 26%, color-mix(in srgb, var(--ql-primary) 35%, #fff), var(--ql-primary) 55%, color-mix(in srgb, var(--ql-primary) 62%, #000)); }
+.ql-cn-ghost.p1 { background: radial-gradient(circle at 32% 26%, color-mix(in srgb, var(--ql-success) 35%, #fff), var(--ql-success) 55%, color-mix(in srgb, var(--ql-success) 62%, #000)); }
+.ql-cn-path-overlay, .ql-dr-path-overlay { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; z-index: 4; }
+.ql-cn-path-overlay polyline { fill: none; stroke: color-mix(in srgb, var(--ql-primary) 80%, transparent); stroke-width: .08; stroke-dasharray: .18 .12; stroke-linecap: round; }
+.ql-cn-path-overlay polyline.last { stroke: color-mix(in srgb, var(--ql-text-secondary) 55%, transparent); }
+
+/* 国际跳棋：8×8 木盘、木棋子与王冠 */
+.ql-dr-frame { max-width: 560px; margin: 0 auto; padding: 12px; border: 1px solid var(--bt-edge); }
+.ql-dr-board { padding: 4px; }
+.ql-dr-top-labels { display: grid; grid-template-columns: repeat(8, minmax(0, 1fr)); height: 22px; margin-left: 24px; }
+.ql-dr-middle { display: flex; align-items: stretch; }
+.ql-dr-left-labels { display: grid; grid-template-rows: repeat(8, minmax(0, 1fr)); width: 24px; }
+.ql-dr-coord { display: grid; place-items: center; color: color-mix(in srgb, var(--bt-geo, var(--bt-metal-dark)) 82%, var(--ql-text)); font: 9px 'JetBrains Mono', monospace; }
+.ql-dr-surface {
+  position: relative;
+  flex: 1;
+  min-width: 0;
+  aspect-ratio: 1;
+  overflow: hidden;
+  border: 2px solid var(--bt-edge);
+  border-radius: var(--ql-game-radius-sm, 6px);
+  box-shadow: inset 0 0 0 1px var(--bt-inset);
+}
+.ql-dr-grid { position: absolute; inset: 0; display: grid; grid-template: repeat(8, minmax(0, 1fr)) / repeat(8, minmax(0, 1fr)); }
+.ql-dr-cell { position: relative; display: grid; place-items: center; min-width: 0; min-height: 0; }
+.ql-dr-cell.light { background: var(--bt-face-tinted, var(--bt-face)); }
+.ql-dr-cell.dark { background: color-mix(in srgb, var(--bt-line) 26%, var(--bt-face-tinted, var(--bt-face))); }
+.ql-dr-playable {
+  position: relative;
+  display: grid;
+  place-items: center;
+  width: 100%;
+  height: 100%;
+  padding: 0;
+  border: 0;
+  background: none;
+  cursor: pointer;
+  touch-action: manipulation;
+}
+.ql-dr-playable:disabled, .ql-dr-playable[aria-disabled="true"] { cursor: default; }
+.ql-dr-playable:focus-visible { outline-offset: -2px !important; }
+.ql-dr-piece {
+  position: relative;
+  display: grid;
+  place-items: center;
+  width: 76%;
+  height: 76%;
+  border-radius: 50%;
+  border: 2px solid color-mix(in srgb, var(--bt-depth) 30%, transparent);
+  box-shadow: 0 3px 4px var(--bt-shadow), inset 0 -3px 5px color-mix(in srgb, var(--bt-depth) 22%, transparent), inset 0 2px 3px rgb(255 255 255 / .2);
+  animation: checkers-marble-in .16s ease-out;
+}
+.ql-dr-piece::before { content: ''; position: absolute; inset: 16%; border: 1px solid rgb(255 255 255 / .22); border-radius: 50%; box-shadow: inset 0 0 0 2px rgb(0 0 0 / .08); }
+.ql-dr-piece.black { background: radial-gradient(circle at 32% 26%, color-mix(in srgb, var(--bt-black) 55%, #fff), var(--bt-black) 58%, color-mix(in srgb, var(--bt-black) 68%, #000)); border-color: color-mix(in srgb, var(--bt-black) 70%, #000); }
+.ql-dr-piece.white { background: radial-gradient(circle at 32% 26%, #fff, color-mix(in srgb, var(--bt-white) 92%, #fff) 62%, color-mix(in srgb, var(--bt-white) 76%, #94a3b8)); border-color: var(--bt-line); }
+.ql-dr-piece .dr-crown { position: absolute; width: 46%; height: 46%; color: var(--bt-metal); filter: drop-shadow(0 1px 1px rgb(0 0 0 / .35)); }
+.ql-dr-piece.is-promoted { animation: checkers-promoted .5s ease-out; }
+.ql-dr-selected { position: absolute; inset: 4%; border: 2px solid var(--ql-primary); border-radius: 50%; pointer-events: none; }
+.ql-dr-target { position: absolute; top: 38%; left: 38%; width: 24%; height: 24%; border-radius: 50%; background: var(--ql-primary); box-shadow: 0 0 0 4px color-mix(in srgb, var(--ql-primary) 22%, transparent); pointer-events: none; animation: checkers-target-pulse 1.2s ease-in-out infinite; }
+.ql-dr-capture { position: absolute; inset: 2%; border: 2px dashed var(--ql-danger); border-radius: 50%; pointer-events: none; }
+.ql-dr-path-dot { position: absolute; top: 42%; left: 42%; width: 16%; height: 16%; border-radius: 50%; border: 2px solid var(--ql-primary); pointer-events: none; }
+.ql-dr-ghost {
+  position: absolute;
+  z-index: 6;
+  width: 9.5%;
+  height: 9.5%;
+  border-radius: 50%;
+  transform: translate(-50%, -50%);
+  pointer-events: none;
+  box-shadow: 0 3px 5px var(--bt-shadow);
+}
+.ql-dr-ghost.black { background: radial-gradient(circle at 32% 26%, color-mix(in srgb, var(--bt-black) 55%, #fff), var(--bt-black) 58%, color-mix(in srgb, var(--bt-black) 68%, #000)); }
+.ql-dr-ghost.white { background: radial-gradient(circle at 32% 26%, #fff, color-mix(in srgb, var(--bt-white) 92%, #fff) 62%, color-mix(in srgb, var(--bt-white) 76%, #94a3b8)); }
+.ql-dr-path-overlay polyline { fill: none; stroke: color-mix(in srgb, var(--ql-primary) 80%, transparent); stroke-width: .055; stroke-dasharray: .12 .09; stroke-linecap: round; }
+.ql-dr-path-overlay polyline.last { stroke: color-mix(in srgb, var(--ql-text-secondary) 55%, transparent); }
+.ql-dr-status { display: flex; flex-wrap: wrap; gap: 8px 14px; align-items: center; margin-top: 8px; color: var(--ql-text-secondary); font-size: 11px; }
+.ql-dr-status strong { color: var(--ql-text); }
+.ql-dr-badge { display: inline-flex; align-items: center; gap: 4px; padding: 2px 8px; border-radius: 99px; background: color-mix(in srgb, var(--ql-danger) 12%, var(--ql-bg)); color: var(--ql-danger); font-size: 10px; }
+
+.ql-checkers.is-reduced .ql-cn-marble,
+.ql-checkers.is-reduced .ql-dr-piece,
+.ql-checkers.is-reduced .ql-cn-target,
+.ql-checkers.is-reduced .ql-dr-target,
+.ql-checkers.is-reduced .ql-cn-ghost,
+.ql-checkers.is-reduced .ql-dr-ghost { animation: none !important; transition: none !important; }
+
+@container ql-checkers (max-width: 620px) {
   .ql-checkers-progress { grid-template-columns: minmax(0, 1fr); }
-  .ql-dr-frame { padding: 6px; }
-  .ql-dr-top-labels { margin-left: 18px; }
-  .ql-dr-left-labels { width: 18px; flex-basis: 18px; }
+  .ql-cn-frame { min-width: 460px; }
+  .ql-dr-frame { padding: 8px; }
 }
-@keyframes ql-checkers-in { from { transform: scale(1.16); opacity: .5; } to { transform: scale(1); opacity: 1; } }
-@keyframes ql-checkers-pulse { 0%, 100% { transform: scale(1); opacity: .9; } 50% { transform: scale(1.28); opacity: 1; } }
+
+@keyframes checkers-marble-in {
+  from { transform: scale(1.16); opacity: .5; }
+  to { transform: scale(1); opacity: 1; }
+}
+@keyframes checkers-target-pulse {
+  0%, 100% { transform: scale(1); opacity: .9; }
+  50% { transform: scale(1.28); opacity: 1; }
+}
+@keyframes checkers-promoted {
+  0% { box-shadow: 0 0 0 0 color-mix(in srgb, var(--bm-brass) 70%, transparent); }
+  60% { box-shadow: 0 0 0 8px color-mix(in srgb, var(--bm-brass) 0%, transparent); }
+  100% { box-shadow: 0 0 0 0 transparent; }
+}

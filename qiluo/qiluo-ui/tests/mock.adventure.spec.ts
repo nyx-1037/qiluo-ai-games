@@ -129,6 +129,36 @@ describe('冒险 mock 契约与隔离', () => {
     expect(service.handle('GET', `${base}/scripts`, 'alice', null, 'offline')!.status).toBe(503)
     expect(vi.getTimerCount()).toBe(0)
   })
+  it('种子存档 simulated-adventure 仅对开启 seedOwners 的 owner 可读，已完成不可继续行动', () => {
+    const seeded = createAdventureMockService({ seedOwners: ['mock-player'] })
+    try {
+      const match = seeded.handle('GET', `${base}/simulated-adventure`, 'mock-player', null, 'normal')!
+      expect(match.status).toBe(200)
+      expect(match.body.data).toMatchObject({
+        id: 'simulated-adventure', status: 'FINISHED', scriptId: 'HARBOR', title: '雾港来信', chapter: 2, chapterCount: 3,
+        useModel: false, textModelId: null, phase: 'FINISHED', job: null, choices: [], simulated: true,
+      })
+      const seededMatch = match.body.data as AdventureMatch
+      expect(seededMatch.latestContent).toMatchObject({ seq: 1, chapter: 2, source: 'BUILTIN' })
+      const updates = seeded.handle('GET', `${base}/simulated-adventure/updates`, 'mock-player', null, 'normal')!
+      expect(updates.body.data).toEqual(seededMatch)
+      const content = seeded.handle('GET', `${base}/simulated-adventure/content?afterSeq=-1&limit=20`, 'mock-player', null, 'normal')!
+      expect(content.status).toBe(200)
+      expect((content.body.data as AdventureContentPage).items.map((item) => [item.seq, item.chapter, item.source])).toEqual([[0, 1, 'BUILTIN'], [1, 2, 'BUILTIN']])
+      expect(seeded.list('mock-player').map((item) => item.id)).toEqual(['simulated-adventure'])
+      // 其他 owner 与未开启 seedOwners 的实例都不播种。
+      expect(seeded.handle('GET', `${base}/simulated-adventure`, 'alice', null, 'normal')!.status).toBe(404)
+      expect(seeded.list('alice')).toEqual([])
+      const plain = createAdventureMockService()
+      expect(plain.list('mock-player')).toEqual([])
+      expect(plain.handle('GET', `${base}/simulated-adventure`, 'mock-player', null, 'normal')!.status).toBe(404)
+      plain.dispose()
+      // 已完成存档不可继续行动，也不产生定时器。
+      expect(seeded.handle('POST', `${base}/simulated-adventure/actions`, 'mock-player', { commandId: 'seed-act', expectedVersion: seededMatch.version, choiceId: 'observe', text: null }, 'normal')!.status).toBe(409)
+      expect(seeded.handle('POST', `${base}/simulated-adventure/abandon`, 'mock-player', { commandId: 'seed-abandon', expectedVersion: seededMatch.version }, 'normal')!.status).toBe(409)
+      expect(vi.getTimerCount()).toBe(0)
+    } finally { seeded.dispose() }
+  })
   it('放弃取消在途任务，重复放弃幂等；dispose清空全部任务', async () => {
     const match = create(draft('SPACE', true), 'alice', 'slow')
     const endpoint = `${base}/${match.id}/abandon`; const input = { commandId: 'abandon', expectedVersion: match.version }

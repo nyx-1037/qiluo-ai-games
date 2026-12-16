@@ -1,7 +1,10 @@
 import { randomUUID } from 'node:crypto'
 import { gameQuotaBounds, type GameAction, type GameAgent, type GameCall, type GameDecisionDetail, type GameMatch, type GameModel, type GameQuota, type GameReplay, type GameReplayEvent, type GameState } from '../types/game'
+import type { HistoryRow, Outcome } from '../types/lobby'
 import { applyAction, canConfigure, chooseAiAction, initialPosition, publicState, type Position, type Random } from './engine'
-import { catalog, gameRoutes, playerPermissions, scenarios, seedAgents, seedModels, seedQuota, type MockUser, type Scenario } from './fixtures'
+import {
+  catalog, gameRoutes, mockProfiles, mockUserIds, playerPermissions, scenarios, seatAvatar, seedAgents, seedModels, seedQuota, type MockUser, type Scenario,
+} from './fixtures'
 import { command, ensure, failure, integer, object, success, type MockResponse } from './protocol'
 import { agentInput, createInput, modelInput, settingsInput } from './validation'
 import { createAdventureMockService } from './adventure'
@@ -11,6 +14,9 @@ interface MatchRecord {
   match: GameMatch
   position: Position
   agents: GameAgent[]
+  /** 对局归属账号与请求的变体（历史摘要需要，GameMatch 不携带）。 */
+  owner: MockUser
+  variant: string
   /** 开启托管时快照的代打智能体；之后的编辑或删除不影响进行中的对局。 */
   host?: { enabled: boolean; agent: GameAgent }
   frames: GameState[]
@@ -48,9 +54,14 @@ const routes: [string, RegExp][] = [
   ['GET', /^\/game\/(catalog(?:\/[^/]+)?|models|agents|matches)$/],
   ['POST', /^\/game\/(agents|matches)$/], ['PUT', /^\/game\/agents$/], ['DELETE', /^\/game\/agents\/\d+$/],
   ['GET', /^\/game\/(lobby\/rooms|lobby\/me|matchmaking|leaderboard|history(?:\/stats)?|sessions)$/],
+  ['GET', /^\/game\/friends(?:\/(?:summary|search))?$/],
+  ['POST', /^\/game\/friends\/requests(?:\/[^/]+\/(?:accept|reject))?$/],
+  ['POST', /^\/game\/friends\/invites\/[^/]+\/(?:accept|reject)$/],
+  ['DELETE', /^\/game\/friends\/requests\/[^/]+$/], ['DELETE', /^\/game\/friends\/[^/]+$/],
   ['GET', /^\/game\/rooms\/[^/]+$/],
   ['POST', /^\/game\/(lobby\/rooms(?:\/join)?|matchmaking)$/],
-  ['POST', /^\/game\/rooms\/[^/]+\/(?:ready|ai-fill|leave|start|cancel-start)$/],
+  ['POST', /^\/game\/rooms\/[^/]+\/(?:ready|ai-fill|leave|start|cancel-start|invites)$/],
+  ['DELETE', /^\/game\/rooms\/[^/]+\/invites\/[^/]+$/],
   ['DELETE', /^\/game\/matchmaking$/],
   ['GET', /^\/game\/adventures\/(?:scripts|[^/]+(?:\/(?:updates|content))?)$/],
   ['POST', /^\/game\/adventures(?:\/[^/]+\/(?:actions|abandon))?$/],
@@ -62,7 +73,7 @@ const routes: [string, RegExp][] = [
 ]
 const accepts = (method: string, rawPath: string) => routes.some(([verb, pattern]) => verb === method.toUpperCase() && pattern.test(apiPath(rawPath)))
 function newUser(): UserState {
-  return { scenario: 'normal', agents: new Map(seedAgents().map((agent) => [agent.id!, agent])), nextAgent: 4,
+  return { scenario: 'normal', agents: new Map(seedAgents().map((agent) => [agent.id!, agent])), nextAgent: 11,
     matches: new Map(), creates: new Map(), adventureCreates: new Set(), readNotice: false, usage: { day: today(), calls: 0, tokens: 0, recent: [], active: 0 } }
 }
 
@@ -71,12 +82,14 @@ export function createGameMockService(options: { random?: Random } = {}) {
   const random = options.random ?? Math.random
   const sessions = new Map<string, MockUser>()
   const users = new Map<MockUser, UserState>([['mock-admin', newUser()], ['mock-player', newUser()]])
+  /** 仅 mock-player 播种 `simulated-adventure` 已完成存档；重置时保留同一份种子。 */
+  const adventureFor = (name: MockUser) => createAdventureMockService(name === 'mock-player' ? { seedOwners: ['mock-player'] } : {})
   const adventures = new Map<MockUser, ReturnType<typeof createAdventureMockService>>([
-    ['mock-admin', createAdventureMockService()], ['mock-player', createAdventureMockService()],
+    ['mock-admin', adventureFor('mock-admin')], ['mock-player', adventureFor('mock-player')],
   ])
   /** 单人局与房间/匹配共用 GET /game/sessions；大厅只负责排序与联机会话。 */
   const lobby = createLobbyMock({
-    profiles: { 'mock-admin': { name: '模拟管理员（simulated）', avatar: null }, 'mock-player': { name: '模拟玩家（simulated）', avatar: null } },
+    profiles: mockProfiles,
     random,
     extraSessions: (name) => [...users.get(name)!.matches.values()]
       .filter((record) => record.match.status === 'PLAYING')
@@ -115,6 +128,32 @@ export function createGameMockService(options: { random?: Random } = {}) {
     ensure(record.match.version === expected, '局面版本已更新，请先同步', 409)
   }
   function playable(record: MatchRecord) { ensure(record.match.status === 'PLAYING' && !record.position.state.finished, '对局已结束', 409) }
+  /** 单人/人机对局摘要：与历史、`/game/history/stats` 的 SOLO 桶口径一致（恒 SINGLE_HUMAN，不计分）。 */
+  function soloOutcome(record: MatchRecord): Outcome {
+    const state = record.position.state
+    if (record.match.status === 'ABANDONED' || !state.finished) return 'UNFINISHED'
+    if (state.winner < 0) return 'DRAW'
+    if (record.match.gameType === 'DOUDIZHU') return (state.winner === state.landlord) === (record.match.humanSeat === state.landlord) ? 'WIN' : 'LOSS'
+    return state.winner === record.match.humanSeat ? 'WIN' : 'LOSS'
+  }
+  function syncSoloHistory(record: MatchRecord) {
+    const match = record.match
+    const game = catalog.find((item) => item.type === match.gameType)
+    const finished = match.status !== 'PLAYING'
+    const row: HistoryRow = {
+      id: match.id, gameType: match.gameType, gameName: game?.name ?? match.gameType, variant: record.variant,
+      variantLabel: game?.variants?.find((item) => item.value === record.variant)?.label ?? '',
+      arena: 'SOLO', source: null, status: match.status, outcome: finished ? soloOutcome(record) : null,
+      endReason: finished ? (match.status === 'ABANDONED' ? 'ABANDONED' : 'NORMAL') : null,
+      mySeat: match.humanSeat, seatCount: match.seats.length, opponents: [], opponentCount: 0,
+      moveCount: record.events.filter((event) => Boolean(event.move)).length,
+      durationMs: Math.max(0, Date.parse(match.updatedAt) - Date.parse(match.createdAt)),
+      rated: finished ? false : null, ratingDelta: null, ratingAfter: null,
+      unratedReason: finished ? 'SINGLE_HUMAN' : null, replayable: finished,
+      title: null, chapter: null, createdAt: match.createdAt, updatedAt: match.updatedAt,
+    }
+    lobby.recordSoloHistory(record.owner, row)
+  }
   function snapshot(record: MatchRecord, eventType: GameReplayEvent['eventType']) {
     const move = eventType === 'ACTION' ? record.match.moves.at(-1) : undefined
     const frame = publicState(record.position.state, record.match.humanSeat)
@@ -125,6 +164,8 @@ export function createGameMockService(options: { random?: Random } = {}) {
       ...(move?.action.type === 'ESTATE_ROLL' ? { randomEvent: { diceValues: [...frame.monopoly!.dice] } } : {}),
       ...(frame.monopoly ? { effects: structuredClone(frame.monopoly.effects) } : {}) })
     record.frames.push(frame)
+    // 每次状态落盘同步单人历史（PLAYING → FINISHED/ABANDONED），保证续局与历史一致。
+    syncSoloHistory(record)
   }
   function cancel(record: MatchRecord) {
     for (const timer of record.timers) clearTimeout(timer)
@@ -281,22 +322,29 @@ export function createGameMockService(options: { random?: Random } = {}) {
 
   function createMatch(name: MockUser, user: UserState, input: unknown) {
     const data = createInput(input)
-    ensure(['GOMOKU', 'DOUDIZHU', 'AEROPLANE', 'MONOPOLY', 'XIANGQI'].includes(data.gameType), '本地模拟暂未支持该游戏的规则')
+    ensure(['GOMOKU', 'DOUDIZHU', 'AEROPLANE', 'MONOPOLY', 'XIANGQI', 'GO', 'CHECKERS'].includes(data.gameType), '本地模拟暂未支持该游戏的规则')
     ensure(!user.adventureCreates.has(data.commandId), '该命令已用于创建文字冒险', 409)
     const existing = user.creates.get(data.commandId)
     if (existing) return success(view(owned(user, existing)))
     validateAgents(user, data.agents, true)
+    const profile = mockProfiles[name]
     const humanSeat = data.firstPlayer === 'AI' ? 1 : data.firstPlayer === 'RANDOM' ? Math.floor(random() * (data.agents.length + 1)) : 0
     const seats = Array.from({ length: data.agents.length + 1 }, (_, seat) => {
       const agent = data.agents[seat < humanSeat ? seat : seat - 1]
-      return { seat, name: seat === humanSeat ? name : agent!.name, avatar: seat === humanSeat ? 'orbit' : agent!.avatar, human: seat === humanSeat, personality: seat === humanSeat ? '玩家' : agent!.personality }
+      // 真人席位显示资料昵称（不显示登录账号）；无头像输出 null，AI 席位保留智能体头像键。
+      return {
+        seat, name: seat === humanSeat ? profile.name : agent!.name,
+        avatar: seat === humanSeat ? seatAvatar(profile.avatar) : agent!.avatar,
+        human: seat === humanSeat, personality: seat === humanSeat ? '玩家' : agent!.personality,
+      }
     })
-    const position = initialPosition(data.gameType, seats.length, humanSeat, 0, user.scenario, random)
+    const variant = data.variant ?? ''
+    const position = initialPosition(data.gameType, seats.length, humanSeat, 0, user.scenario, random, variant)
     const ruleVersion = catalog.find((game) => game.type === data.gameType)!.ruleVersion
     position.state.ruleVersion = ruleVersion
     const match: GameMatch = { id: `simulated-match-${randomUUID()}`, gameType: data.gameType, ruleVersion, status: 'PLAYING', version: 0, humanSeat, seats,
       state: position.state, canConfigure: canConfigure(position.state), ...settingsInput(data), createdAt: timestamp(), updatedAt: timestamp(), moves: [], job: null, simulated: true }
-    const record: MatchRecord = { match, position, agents: structuredClone(data.agents), configVersion: 0, frames: [], events: [], decisions: [], commands: new Set(), aiVersions: new Set(), timers: new Set() }
+    const record: MatchRecord = { match, position, agents: structuredClone(data.agents), owner: name, variant, configVersion: 0, frames: [], events: [], decisions: [], commands: new Set(), aiVersions: new Set(), timers: new Set() }
     snapshot(record, 'INITIAL')
     user.matches.set(match.id, record)
     user.creates.set(data.commandId, match.id)
@@ -450,7 +498,7 @@ export function createGameMockService(options: { random?: Random } = {}) {
     ensure(name, '请使用模拟账号重新登录', 401)
     const user = users.get(name)!
     if (path === '/logout') { sessions.delete(token!); return success() }
-    if (path === '/getInfo') return success(null, { user: { userId: name === 'mock-admin' ? 1 : 2, userName: name, nickName: `${name === 'mock-admin' ? '模拟管理员' : '模拟玩家'}（simulated）`, avatar: '', simulated: true }, roles: [name === 'mock-admin' ? 'admin' : 'game_player'], permissions: name === 'mock-admin' ? ['*:*:*'] : playerPermissions })
+    if (path === '/getInfo') return success(null, { user: { userId: mockUserIds[name], userName: name, nickName: mockProfiles[name].name, avatar: mockProfiles[name].avatar ?? '', simulated: true }, roles: [name === 'mock-admin' ? 'admin' : 'game_player'], permissions: name === 'mock-admin' ? ['*:*:*'] : playerPermissions })
     if (path === '/getRouters') return success(gameRoutes(name === 'mock-admin'))
     if (path === '/__mock/scenario') {
       const data = object(request.body)
@@ -460,7 +508,7 @@ export function createGameMockService(options: { random?: Random } = {}) {
       if (reset) {
         user.matches.forEach(cancel)
         adventures.get(name)!.dispose()
-        adventures.set(name, createAdventureMockService())
+        adventures.set(name, adventureFor(name))
         lobby.resetUser(name)
         users.set(name, newUser())
         calls = calls.filter((call) => call.userName !== name)

@@ -32,9 +32,10 @@ export function textCapabilities(models: GameModel[], agents: GameAgent[]) {
     return model ? [model] : []
   })
   const efforts = [...new Set(selected.flatMap((model) => model.thinkingType === 'REASONING_EFFORT' ? model.reasoningEfforts ?? [] : []))]
-  return { efforts, thinking: selected.some((model) => model.thinkingType === 'ENABLE_THINKING') }
+  const defaults = [...new Set(selected.flatMap((model) => model.thinkingType === 'REASONING_EFFORT' && model.reasoningEffort ? [model.reasoningEffort] : []))]
+  return { efforts, thinking: selected.some((model) => model.thinkingType === 'ENABLE_THINKING'), defaults }
 }
-export const effortOptions = (efforts: ReasoningEffort[]) => [{ value: '', label: '沿用管理员默认等级' }, ...efforts.map((value) => ({ value, label: `${effortNames[value]} · ${value}` }))]
+export const effortOptions = (efforts: ReasoningEffort[], defaults: string[] = []) => [{ value: '', label: `沿用模型默认等级${defaults.length ? `（${defaults.join(' / ')}）` : ''}` }, ...efforts.map((value) => ({ value, label: `${effortNames[value]} · ${value}` }))]
 
 /** 保存前清理不适用协议字段，绝不拼装额外供应商参数。 */
 export function normalizeModel(model: GameModel): GameModel {

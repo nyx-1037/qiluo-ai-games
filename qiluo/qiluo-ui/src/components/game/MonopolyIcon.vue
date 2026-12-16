@@ -15,7 +15,7 @@ const pips = computed(() => {
 </script>
 
 <template>
-  <svg class="ql-monopoly-icon" viewBox="0 0 64 64" aria-hidden="true" focusable="false">
+  <svg class="ql-monopoly-icon" :data-kind="kind" viewBox="0 0 64 64" aria-hidden="true" focusable="false">
     <ellipse cx="32" cy="56" rx="25" ry="5" fill="var(--mn-shadow)" />
     <g v-if="!['dice', 'boat', 'fox'].includes(kind)">
       <path d="m6 46 26-12 26 12v5L32 63 6 51Z" fill="var(--mn-side)" />
@@ -93,6 +93,39 @@ const pips = computed(() => {
     <g v-else-if="kind === 'park'">
       <path d="M24 25v27" stroke="var(--mn-roof)" stroke-width="5" /><ellipse cx="24" cy="24" rx="14" ry="18" fill="var(--mn-green)" />
       <path d="m39 38 16 7v7l-16-7Z" fill="var(--mn-roof)" /><path d="m39 47v8m13-3v9" stroke="var(--mn-depth)" stroke-width="3" />
+    </g>
+    <g v-else-if="kind === 'electric'">
+      <path d="m14 29 18-10 19 10v20L32 60 14 49Z" fill="var(--mn-side)" />
+      <path d="m14 29 18 10v21L14 49Z" fill="var(--mn-face)" />
+      <path d="m10 29 22-14 24 14-23 11Z" fill="var(--mn-green)" />
+      <path d="m32 15 24 14-23 11Z" fill="var(--mn-depth)" opacity=".14" />
+      <path d="m24 40 6 3v9l-6-3m15-9 5-3v9l-5 3" fill="var(--mn-roof)" />
+      <path d="m37 21-11 16 8-2-2 13 12-19-9 3Z" fill="var(--mn-gold)" />
+    </g>
+    <g v-else-if="kind === 'water'">
+      <path d="m24 38 8-4 12 5v12l-12 6-8-4Z" fill="var(--mn-side)" />
+      <path d="m32 34 12 5-12 6-8-4Z" fill="var(--mn-face)" />
+      <path d="m26 18 6-3 9 4v15l-9 5-6-4Z" fill="var(--mn-face)" />
+      <path d="m32 19 9 4v15l-9 5Z" fill="var(--mn-side)" />
+      <path d="m23 18 9-6 12 6-12 5Z" fill="var(--mn-green)" />
+      <path d="m23 22 12 5 12-5v3l-12 5-12-5Z" fill="var(--mn-water)" />
+      <path d="m27 42-4 11m17-9 3 9m-13-7v9" stroke="var(--mn-roof)" stroke-width="2.5" />
+      <path d="M44 27c3 4 4 6 0 8-4-2-3-4 0-8Z" fill="var(--mn-water-ink)" />
+    </g>
+    <g v-else-if="kind === 'gojail'">
+      <path d="m10 36 23-12 23 11v10L34 58 10 46Z" fill="var(--mn-side)" />
+      <path d="m10 36 24 12v10L10 46Z" fill="var(--mn-face)" />
+      <path d="m10 36 23-12 23 11-23 13Z" fill="var(--mn-green)" />
+      <path d="m26 19 13-6 13 7-13 7Z" fill="var(--mn-face)" />
+      <path d="m39 13 13 7v7l-13 7Z" fill="var(--mn-side)" />
+      <path d="m26 19 13 7v7l-13-6Z" fill="var(--mn-water)" />
+      <path d="m29 38 10 4v5l-10-4Z" fill="var(--mn-water)" />
+      <path d="m43 42 7-4v5l-7 4Z" fill="var(--mn-water)" />
+      <path d="m16 40 8 4m21-1 9-4" stroke="var(--mn-depth)" stroke-width="2" />
+      <circle cx="18" cy="51" r="4" fill="var(--mn-depth)" />
+      <circle cx="47" cy="53" r="4" fill="var(--mn-depth)" />
+      <path d="M35 8h10v4H35Z" fill="var(--mn-roof)" />
+      <path d="M39 8V4h2v4" stroke="var(--mn-depth)" stroke-width="2" />
     </g>
     <g v-else>
       <path d="m14 22 20-12 18 10v31L32 61 14 51Z" fill="var(--mn-side)" />

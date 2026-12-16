@@ -54,6 +54,8 @@ export const ICON_MAP: Record<string, Component> = {
   message: ChatbubbleEllipsesOutline,
   screen: StatsChartOutline,
   configcenter: OptionsOutline,
+  // 游戏空间/游戏广场沿用纯前端版本的星芒图标（与 菜单 icon=game 的数据兼容）
+  game: SparklesOutline,
 }
 
 // NIcon 包裹渲染。注意必须返回【渲染函数】而非 VNode 对象——naive-ui 内部 render()

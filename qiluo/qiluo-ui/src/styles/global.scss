@@ -148,3 +148,13 @@ html.is-mobile {
     max-width: 92vw;
   }
 }
+
+// ---------------- 减少动画（html.ql-reduced-motion，App.vue 随设置开关挂载） ----------------
+// 设置是唯一开关；首次默认值已在 stores/settings.ts 跟随系统偏好
+html.ql-reduced-motion *,
+html.ql-reduced-motion *::before,
+html.ql-reduced-motion *::after {
+  animation: none !important;
+  transition: none !important;
+  scroll-behavior: auto !important;
+}

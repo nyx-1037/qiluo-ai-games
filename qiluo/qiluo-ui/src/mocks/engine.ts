@@ -2,6 +2,8 @@ import type { GameAction, GameState, GameType } from '../types/game'
 import { beats, cardPattern, suggestCards } from '../views/game/cardHints'
 import type { Scenario } from './fixtures'
 import { ensure, integer, object } from './protocol'
+import { applyCheckers, chooseCheckers, initialCheckers, normalizeCheckersVariant, publicCheckers } from './checkers'
+import { applyGo, chooseGo, initialGo, normalizeGoSize, publicGo } from './go'
 import { applyMonopoly, chooseMonopolyAction, initialMonopoly, publicMonopoly, type MonopolyRuntime } from './monopoly'
 import { applyXiangqi, chooseXiangqi, initialXiangqi, publicXiangqi } from './xiangqi'
 
@@ -25,9 +27,17 @@ function deal(random: Random): number[][] {
   return [cards.slice(0, 17), cards.slice(17, 34), cards.slice(34, 51), cards.slice(51)]
 }
 
-export function initialPosition(type: GameType, seats: number, human: number, turn: number, scenario: Scenario, random: Random): Position {
+export function initialPosition(type: GameType, seats: number, human: number, turn: number, scenario: Scenario, random: Random, variant = ''): Position {
   if (type === 'XIANGQI') return { state: initialXiangqi(), bidCount: 0, bidLeader: -1, firstBidder: 0 }
   if (type === 'MONOPOLY') return { ...initialMonopoly(seats, human, turn, scenario, random), bidCount: 0, bidLeader: -1, firstBidder: turn }
+  if (type === 'GO') {
+    ensure(seats === 2, '围棋必须为两人')
+    return initialGo(normalizeGoSize(variant), turn, human)
+  }
+  if (type === 'CHECKERS') {
+    ensure(seats === 2, '跳棋仅支持两人对局')
+    return initialCheckers(normalizeCheckersVariant(variant), turn, human)
+  }
   ensure(['GOMOKU', 'DOUDIZHU', 'AEROPLANE'].includes(type), '未知模拟游戏类型')
   const state: GameState = { type, turn, phase: 'PLAY', winner: -1, finished: false }
   if (type === 'GOMOKU') state.board = Array.from({ length: 15 }, () => Array<number>(15).fill(0))
@@ -63,6 +73,8 @@ export function canConfigure(state: GameState): boolean {
 export function publicState(state: GameState, human: number): GameState {
   if (state.type === 'XIANGQI') return publicXiangqi(state, human)
   if (state.type === 'MONOPOLY') return publicMonopoly(state)
+  if (state.type === 'GO') return publicGo(state, human)
+  if (state.type === 'CHECKERS') return publicCheckers(state, human)
   const view = structuredClone(state)
   if (view.hands) {
     view.handCounts = state.hands!.map((hand) => hand.length)
@@ -211,6 +223,14 @@ export function applyAction(position: Position, input: unknown, random: Random):
     const result = applyMonopoly({ state: position.state, monopoly: position.monopoly }, input, random)
     return { ...result, position: { ...position, ...result.position } }
   }
+  if (position.state.type === 'GO') {
+    const result = applyGo(position.state, input)
+    return { position: { ...position, state: result.state }, action: result.action, text: result.text }
+  }
+  if (position.state.type === 'CHECKERS') {
+    const result = applyCheckers(position.state, input)
+    return { position: { ...position, state: result.state }, action: result.action, text: result.text }
+  }
   ensure(['GOMOKU', 'DOUDIZHU', 'AEROPLANE'].includes(position.state.type), '未知模拟游戏类型')
   const payload = object(input)
   const allowed: Record<string, string[]> = { PLACE: ['row', 'col'], BID: ['score'], PLAY: ['cards'], PASS: [], ROLL: [], MOVE: ['piece'] }
@@ -235,6 +255,8 @@ export function chooseAiAction(position: Position): GameAction {
   const state = position.state
   if (state.type === 'XIANGQI') return chooseXiangqi(state)
   if (state.type === 'MONOPOLY') return chooseMonopolyAction(publicMonopoly(state))
+  if (state.type === 'GO') return chooseGo(state)
+  if (state.type === 'CHECKERS') return chooseCheckers(state)
   ensure(['GOMOKU', 'DOUDIZHU', 'AEROPLANE'].includes(state.type), '未知模拟游戏类型')
   if (state.type === 'DOUDIZHU') {
     if (state.phase === 'BID') return { type: 'BID', score: 3 }

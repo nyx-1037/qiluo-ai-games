@@ -1,78 +1,93 @@
-// 3D 骰子材质色全部从主题令牌派生；点数面由 diceMotion 决定，此处只负责几何与翻滚。
-.ql-dice3d {
-  --ql-dice-size: 64px;
-  --ql-dice-duration: 1150ms;
-  --ql-dice-face: color-mix(in srgb, var(--ql-bg) 94%, var(--ql-warning));
-  --ql-dice-edge: color-mix(in srgb, var(--ql-text-secondary) 26%, var(--ql-bg));
-  --ql-dice-ink: var(--ql-text);
-  --ql-dice-shadow: color-mix(in srgb, var(--ql-text) 16%, transparent);
+// 3D 骰子只表达服务端已确认的点数；材质色沿用大富翁主题变量。
+.mn-dice3d {
+  --die-size: clamp(58px, 9cqi, 84px);
+  --die-face: var(--mn-face, color-mix(in srgb, var(--ql-bg) 95%, var(--ql-warning)));
+  --die-side: var(--mn-side, color-mix(in srgb, var(--ql-text-secondary) 25%, var(--ql-bg)));
+  --die-depth: var(--mn-depth, var(--ql-text));
+  --die-shadow: var(--mn-shadow, color-mix(in srgb, var(--ql-text) 14%, transparent));
   display: flex;
-  flex-wrap: wrap;
   align-items: center;
   justify-content: center;
-  gap: clamp(10px, 2.4vw, 24px);
-  max-width: 100%;
-  perspective: 900px;
-  filter: drop-shadow(0 10px 8px var(--ql-dice-shadow));
+  gap: clamp(14px, 2.4cqi, 26px);
+  perspective: 1000px;
+  filter: drop-shadow(0 12px 10px var(--die-shadow));
   user-select: none;
 }
-html.dark .ql-dice3d {
-  --ql-dice-face: color-mix(in srgb, var(--ql-bg-muted) 82%, var(--ql-warning));
-  --ql-dice-edge: color-mix(in srgb, var(--ql-text-secondary) 42%, var(--ql-bg));
-  --ql-dice-shadow: color-mix(in srgb, var(--ql-bg-body) 62%, transparent);
+
+.mn-dice3d--modal {
+  --die-size: clamp(68px, 10cqi, 104px);
+  gap: clamp(20px, 3cqi, 34px);
 }
-.ql-dice3d__die {
-  flex: 0 0 auto;
-  width: var(--ql-dice-size);
-  height: var(--ql-dice-size);
+
+.mn-dice3d--compact {
+  --die-size: clamp(44px, 7cqi, 60px);
+  gap: 8px;
+  filter: drop-shadow(0 7px 6px var(--die-shadow));
+}
+
+.mn-dice3d__die {
+  width: var(--die-size);
+  height: var(--die-size);
   transform-style: preserve-3d;
+  transform: var(--die-rotation, none);
 }
-.ql-dice3d__tumble,
-.ql-dice3d__cube {
+
+.mn-dice3d__tumble,
+.mn-dice3d__cube {
   position: relative;
   width: 100%;
   height: 100%;
   transform-style: preserve-3d;
 }
-.ql-dice3d.is-rolling .ql-dice3d__tumble {
-  animation: ql-dice-tumble var(--ql-dice-duration) cubic-bezier(.2, .7, .3, 1) infinite;
+
+.mn-dice3d.is-rolling .mn-dice3d__tumble {
+  animation: mn-die-tumble 1.15s cubic-bezier(.2, .7, .3, 1) infinite;
 }
-.ql-dice3d__face {
+
+.mn-dice3d__face {
   position: absolute;
   inset: 0;
   display: grid;
   grid-template-columns: repeat(3, 1fr);
   grid-template-rows: repeat(3, 1fr);
   padding: 9%;
-  border: 1px solid var(--ql-dice-edge);
+  border: 1px solid var(--die-side);
   border-radius: 14%;
-  background: linear-gradient(145deg, color-mix(in srgb, var(--ql-dice-face) 84%, var(--ql-bg)) 0%, var(--ql-dice-face) 58%, color-mix(in srgb, var(--ql-dice-edge) 70%, var(--ql-dice-face)) 100%);
-  box-shadow: inset 0 0 0 2px color-mix(in srgb, var(--ql-dice-edge) 34%, transparent);
+  background:
+    linear-gradient(145deg, color-mix(in srgb, var(--die-face) 86%, white) 0%, var(--die-face) 58%, color-mix(in srgb, var(--die-side) 72%, var(--die-face)) 100%);
+  box-shadow: inset 0 0 0 2px color-mix(in srgb, var(--die-side) 34%, transparent);
   backface-visibility: hidden;
 }
-.ql-dice3d__cell { display: grid; place-items: center; }
-.ql-dice3d__cell.is-on::before {
+
+.mn-dice3d__cell {
+  display: grid;
+  place-items: center;
+}
+
+.mn-dice3d__cell.is-on::before {
   content: '';
   display: block;
   width: 46%;
   aspect-ratio: 1;
   border-radius: 50%;
-  background: var(--ql-dice-ink);
-  box-shadow: inset 0 1px 1px color-mix(in srgb, var(--ql-dice-face) 70%, transparent);
+  background: var(--die-depth);
+  box-shadow: inset 0 1px 1px color-mix(in srgb, var(--die-face) 70%, transparent);
 }
-.ql-dice3d__face--1 { transform: translateZ(calc(var(--ql-dice-size) / 2)); }
-.ql-dice3d__face--2 { transform: rotateY(180deg) translateZ(calc(var(--ql-dice-size) / 2)); }
-.ql-dice3d__face--3 { transform: rotateY(90deg) translateZ(calc(var(--ql-dice-size) / 2)); }
-.ql-dice3d__face--4 { transform: rotateY(-90deg) translateZ(calc(var(--ql-dice-size) / 2)); }
-.ql-dice3d__face--5 { transform: rotateX(90deg) translateZ(calc(var(--ql-dice-size) / 2)); }
-.ql-dice3d__face--6 { transform: rotateX(-90deg) translateZ(calc(var(--ql-dice-size) / 2)); }
-.ql-dice3d.is-reduced .ql-dice3d__tumble { animation: none; }
-@media (prefers-reduced-motion: reduce) {
-  .ql-dice3d .ql-dice3d__tumble { animation: none !important; }
-}
-@keyframes ql-dice-tumble {
+
+.mn-dice3d__face--1 { transform: translateZ(calc(var(--die-size) / 2)); }
+.mn-dice3d__face--2 { transform: rotateY(180deg) translateZ(calc(var(--die-size) / 2)); }
+.mn-dice3d__face--3 { transform: rotateY(90deg) translateZ(calc(var(--die-size) / 2)); }
+.mn-dice3d__face--4 { transform: rotateY(-90deg) translateZ(calc(var(--die-size) / 2)); }
+.mn-dice3d__face--5 { transform: rotateX(90deg) translateZ(calc(var(--die-size) / 2)); }
+.mn-dice3d__face--6 { transform: rotateX(-90deg) translateZ(calc(var(--die-size) / 2)); }
+
+@keyframes mn-die-tumble {
   0% { transform: rotateX(0deg) rotateY(0deg) rotateZ(0deg); }
   30% { transform: rotateX(200deg) rotateY(140deg) rotateZ(22deg); }
   62% { transform: rotateX(430deg) rotateY(340deg) rotateZ(-14deg); }
   100% { transform: rotateX(720deg) rotateY(720deg) rotateZ(0deg); }
+}
+
+.mn-dice3d.is-reduced .mn-dice3d__tumble {
+  animation: none;
 }

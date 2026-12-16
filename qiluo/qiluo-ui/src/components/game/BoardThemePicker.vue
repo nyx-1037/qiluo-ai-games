@@ -1,68 +1,94 @@
 <script setup lang="ts">
-// 棋盘主题选择器：只发出选中值，不读写任何对局数据。
-import { useId } from 'vue'
-import { boardThemes, boardThemeStyle } from './boardThemes'
+import { computed } from 'vue'
+import { NSlider } from 'naive-ui'
+import { BOARD_THEMES, type BoardThemeKey } from './boardThemes'
 
-const props = withDefaults(defineProps<{ modelValue: string; disabled?: boolean }>(), { disabled: false })
-const emit = defineEmits<{ 'update:modelValue': [value: string] }>()
-const groupName = `ql-board-theme-${useId()}`
-
-function select(value: string) {
-  if (!props.disabled) emit('update:modelValue', value)
-}
+const props = withDefaults(defineProps<{
+  modelValue: BoardThemeKey
+  size?: 'sm' | 'md'
+  disabled?: boolean
+  showOpacity?: boolean
+  opacity?: number
+}>(), { size: 'md', disabled: false, showOpacity: false, opacity: 55 })
+const emit = defineEmits<{
+  'update:modelValue': [value: BoardThemeKey]
+  'update:opacity': [value: number]
+}>()
+const theme = computed({
+  get: () => props.modelValue,
+  set: (value: BoardThemeKey) => emit('update:modelValue', value),
+})
 </script>
 
 <template>
-  <div class="ql-board-theme" role="radiogroup" aria-label="棋盘主题">
-    <label
-      v-for="theme in boardThemes"
-      :key="theme.value"
-      class="ql-board-theme__item"
-      :class="{ selected: theme.value === modelValue }"
-    >
-      <input
-        class="ql-board-theme__input"
-        type="radio"
-        :name="groupName"
-        :value="theme.value"
-        :checked="theme.value === modelValue"
+  <div
+    class="ql-theme-picker"
+    :class="[`ql-theme-picker--${size}`, { 'ql-theme-picker--stacked': showOpacity }]"
+    role="group"
+    aria-label="棋盘材质"
+  >
+    <div class="ql-theme-chips">
+      <button
+        v-for="item in BOARD_THEMES"
+        :key="item.key"
+        type="button"
+        class="ql-theme-chip"
+        :class="{ selected: item.key === modelValue }"
+        :aria-pressed="item.key === modelValue"
         :disabled="disabled"
-        :aria-label="`${theme.label}：${theme.description}`"
-        @change="select(theme.value)"
+        :title="item.description"
+        @click="theme = item.key"
+      >
+        <span class="ql-theme-swatch" aria-hidden="true"><i v-for="(color, index) in item.swatch" :key="index" :style="{ background: color }" /></span>
+        <span class="ql-theme-name">{{ item.label }}</span>
+      </button>
+    </div>
+    <div v-if="showOpacity" class="ql-theme-opacity">
+      <span class="ql-theme-opacity-label">背景透明度</span>
+      <n-slider
+        class="ql-theme-opacity-slider"
+        :value="opacity"
+        :min="0"
+        :max="100"
+        :step="5"
+        :disabled="disabled"
+        aria-label="背景透明度"
+        @update:value="(value: number) => emit('update:opacity', value)"
       />
-      <span class="ql-board-theme__swatch" :style="boardThemeStyle(theme.value)" aria-hidden="true"><i></i><i></i><i></i></span>
-      <span class="ql-board-theme__text">
-        <strong>{{ theme.label }}</strong>
-        <small>{{ theme.description }}</small>
-      </span>
-    </label>
+      <span class="ql-theme-opacity-value">{{ opacity }}%</span>
+    </div>
   </div>
 </template>
 
 <style scoped>
-.ql-board-theme { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 200px), 1fr)); gap: 8px; min-width: 0; }
-.ql-board-theme__item {
-  display: flex;
+.ql-theme-picker { display: inline-flex; flex-wrap: wrap; gap: 6px; }
+.ql-theme-picker--stacked { display: flex; flex-direction: column; align-items: flex-start; gap: 8px; width: 100%; }
+.ql-theme-chips { display: inline-flex; flex-wrap: wrap; gap: 6px; }
+.ql-theme-chip {
+  display: inline-flex;
   align-items: center;
-  gap: 10px;
-  min-height: 44px;
-  padding: 8px 10px;
+  gap: 6px;
+  min-height: 32px;
+  padding: 3px 10px 3px 4px;
   border: 1px solid var(--ql-border);
-  border-radius: 8px;
+  border-radius: 999px;
   background: var(--ql-bg);
-  color: var(--ql-text);
+  color: var(--ql-text-secondary);
+  font-size: 12px;
+  line-height: 1.4;
   cursor: pointer;
+  transition: border-color .15s ease, color .15s ease, background-color .15s ease;
 }
-.ql-board-theme__item.selected { border-color: var(--ql-primary); background: var(--ql-game-soft, var(--ql-bg-muted)); }
-.ql-board-theme__item:focus-within { outline: 2px solid var(--ql-ring); outline-offset: 2px; }
-.ql-board-theme__item:has(.ql-board-theme__input:disabled) { cursor: not-allowed; opacity: .55; }
-.ql-board-theme__input { flex: 0 0 auto; margin: 0; accent-color: var(--ql-primary); }
-.ql-board-theme__swatch { display: inline-flex; flex: 0 0 auto; gap: 2px; padding: 3px; border: 1px solid var(--ql-border); border-radius: 6px; }
-.ql-board-theme__swatch i { width: 12px; height: 22px; border-radius: 3px; }
-.ql-board-theme__swatch i:nth-child(1) { background: var(--ql-game-board, var(--ql-bg-muted)); }
-.ql-board-theme__swatch i:nth-child(2) { background: var(--ql-game-line, var(--ql-border)); }
-.ql-board-theme__swatch i:nth-child(3) { background: var(--ql-game-warm, var(--ql-bg-muted)); }
-.ql-board-theme__text { display: grid; min-width: 0; }
-.ql-board-theme__text strong { font-size: 13px; }
-.ql-board-theme__text small { color: var(--ql-text-secondary); font-size: 11px; overflow-wrap: anywhere; }
+.ql-theme-chip:hover:not(:disabled) { border-color: var(--ql-primary); color: var(--ql-text); }
+.ql-theme-chip.selected { border-color: var(--ql-primary); outline: 1px solid var(--ql-primary); color: var(--ql-text); background: var(--ql-game-soft, var(--ql-bg-muted)); }
+.ql-theme-chip:disabled { cursor: not-allowed; opacity: .55; }
+.ql-theme-chip:focus-visible { outline: 2px solid var(--ql-ring); outline-offset: 2px; }
+.ql-theme-swatch { display: inline-flex; gap: 2px; padding: 2px; border: 1px solid var(--ql-border); border-radius: 999px; }
+.ql-theme-swatch i { width: 8px; height: 8px; border-radius: 50%; }
+.ql-theme-picker--sm .ql-theme-chip { min-height: 28px; padding: 2px 8px 2px 3px; font-size: 11px; }
+.ql-theme-picker--sm .ql-theme-swatch i { width: 6px; height: 6px; }
+.ql-theme-opacity { display: flex; align-items: center; gap: 10px; width: min(300px, 100%); }
+.ql-theme-opacity-label { color: var(--ql-text-secondary); font-size: 12px; white-space: nowrap; }
+.ql-theme-opacity-slider { flex: 1 1 120px; min-width: 90px; }
+.ql-theme-opacity-value { min-width: 36px; color: var(--ql-text-secondary); font-size: 12px; font-variant-numeric: tabular-nums; text-align: right; }
 </style>

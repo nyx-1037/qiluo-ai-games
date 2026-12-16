@@ -4,6 +4,8 @@ import type { GameAction } from '@/types/game'
 import { useXiangqiInteraction, type XiangqiProps } from './XiangqiInteraction'
 import { XiangqiPiece, xiangqiCols, xiangqiRows, xiangqiPoints, xiangqiMarks, xiangqiPosition,
   xiangqiViewPoint, xiangqiCoordinate, xiangqiPieceLabel } from './XiangqiArtwork'
+import ChibiAvatar from './chibi/ChibiAvatar.vue'
+import { assignSeatThemes, seatMood, seatThinking } from './chibi/chibiThemes'
 import './Xiangqi.scss'
 
 /** 纯 UI：只展示公开投影并发出已确认的意图，不访问 API 或实现象棋规则。 */
@@ -32,7 +34,12 @@ const lastLabel = computed(() => {
   return move ? `${xiangqiCoordinate({ row: move.fromRow, col: move.fromCol })} → ${xiangqiCoordinate({ row: move.toRow, col: move.toCol })}` : '尚无行棋记录'
 })
 const bottomSeat = computed(() => flipped.value ? 1 : 0)
-const seatLabel = (seat: number) => `${seat === 0 ? '红方' : '黑方'} · ${props.seats.find((item) => item.seat === seat)?.name || (seat === props.humanSeat ? '你' : '对手')}`
+const seatThemes = computed(() => assignSeatThemes(props.seats, props.humanSeat))
+const themeFor = (seat: number) => seatThemes.value[seat] ?? 'ocean'
+const moodFor = (seat: number) => seatMood(props.state, seat)
+const thinkingFor = (seat: number) => seatThinking(props.state, seat, props.humanSeat, !!props.readonly)
+const seatName = (seat: number) => props.seats.find((item) => item.seat === seat)?.name || (seat === props.humanSeat ? '你' : '对手')
+const seatLabel = (seat: number) => `${seat === 0 ? '红方' : '黑方'} · ${seatName(seat)}`
 const checkLabel = computed(() => view.value?.check && [0, 1].includes(view.value.checkedSeat)
   ? `${view.value.checkedSeat === 0 ? '红方' : '黑方'}被将军` : '')
 const captured = computed(() => {
@@ -87,12 +94,33 @@ watch(resignOpen, (open) => {
     <p class="xq-status" role="status">{{ status }}</p>
     <template v-if="ready">
       <p v-if="checkLabel" class="xq-check" role="alert">将军 · {{ checkLabel }}<span v-if="!state.finished && !readonly">，请从服务端可走位置中应将。</span></p>
-      <div class="xq-seat" :class="{ current: state.turn === 1 - bottomSeat && !state.finished }">{{ seatLabel(1 - bottomSeat) }}</div>
-      <div ref="boardEl" class="xq-surface" @keydown="keyboard">
+      <div class="xq-seat" :class="{ current: state.turn === 1 - bottomSeat && !state.finished }">
+        <chibi-avatar :theme="themeFor(1 - bottomSeat)" :mood="moodFor(1 - bottomSeat)" :thinking="thinkingFor(1 - bottomSeat)" :interactive="!readonly" :reduced-motion="reducedMotion" :label="`戳一戳${seatName(1 - bottomSeat)}`" />
+        <span>{{ seatLabel(1 - bottomSeat) }}</span>
+      </div>
+      <div class="xq-board-wrap ql-bt-lattice">
+        <span class="ql-bt-stud xq-stud xq-stud--tl" aria-hidden="true" />
+        <span class="ql-bt-stud xq-stud xq-stud--tr" aria-hidden="true" />
+        <span class="ql-bt-stud xq-stud xq-stud--bl" aria-hidden="true" />
+        <span class="ql-bt-stud xq-stud xq-stud--br" aria-hidden="true" />
+        <div ref="boardEl" class="xq-surface" @keydown="keyboard">
         <!-- 九条竖线、十条横线、断河内线与双九宫均为原创矢量，不旋转棋字。 -->
         <svg viewBox="0 0 540 594" class="xq-board-svg" aria-hidden="true">
           <rect x="2" y="2" width="536" height="590" rx="8" class="xq-frame" />
           <rect x="40" y="40" width="460" height="514" rx="2" class="xq-outline" />
+          <!-- 几何美学：角部扇形、河界色带与中央菱形徽记，全部位于格线之下。 -->
+          <g class="xq-geo" aria-hidden="true">
+            <rect x="44" y="44" width="452" height="506" rx="5" class="xq-geo-border" />
+            <path d="M54 270 H486 V324 H54 Z" class="xq-geo-river" />
+            <circle cx="270" cy="297" r="24" class="xq-geo-medallion" />
+            <path d="M270 279 L288 297 L270 315 L252 297 Z" class="xq-geo-diamond" />
+            <path d="M206 297 L214 289 L222 297 L214 305 Z M318 297 L326 289 L334 297 L326 305 Z" class="xq-geo-diamond xq-geo-diamond--sm" />
+            <path d="M54 70 V54 H70 M486 70 V54 H470 M54 524 V540 H70 M486 524 V540 H470" class="xq-geo-corner" />
+            <path d="M54 132 A78 78 0 0 1 132 54 L54 54 Z" class="xq-geo-fan" />
+            <path d="M486 132 A78 78 0 0 0 408 54 L486 54 Z" class="xq-geo-fan" />
+            <path d="M408 540 A78 78 0 0 0 486 462 L486 540 Z" class="xq-geo-fan" />
+            <path d="M54 462 A78 78 0 0 0 132 540 L54 540 Z" class="xq-geo-fan" />
+          </g>
           <g class="xq-lines">
             <path v-for="row in xiangqiRows" :key="`row-${row}`" :d="`M54 ${54 + row * 54}H486`" />
             <path v-for="col in xiangqiCols" :key="`col-${col}`" :d="col === 0 || col === 8 ? `M${54 + col * 54} 54V540` : `M${54 + col * 54} 54V270M${54 + col * 54} 324V540`" />
@@ -128,8 +156,13 @@ watch(resignOpen, (open) => {
             :aria-disabled="!interactive || resignOpen" :aria-pressed="selected(cell) || previewed(cell)"
             @click="choose(cell)" @focus="cursor = { row: cell.row, col: cell.col }" />
         </div>
+        </div>
+        <span class="ql-bt-plaque xq-plaque" aria-hidden="true">七洛 · 象棋</span>
       </div>
-      <div class="xq-seat" :class="{ current: state.turn === bottomSeat && !state.finished }">{{ seatLabel(bottomSeat) }}</div>
+      <div class="xq-seat" :class="{ current: state.turn === bottomSeat && !state.finished }">
+        <chibi-avatar :theme="themeFor(bottomSeat)" :mood="moodFor(bottomSeat)" :thinking="thinkingFor(bottomSeat)" :interactive="!readonly" :reduced-motion="reducedMotion" :label="`戳一戳${seatName(bottomSeat)}`" />
+        <span>{{ seatLabel(bottomSeat) }}</span>
+      </div>
       <div class="xq-record ql-panel">
         <p><strong>上一步</strong> {{ view?.notation || lastLabel }}<span v-if="view?.lastMove" class="ql-muted"> · {{ lastLabel }}</span></p>
         <p class="ql-muted">已行 {{ view?.ply ?? 0 }} 手<span v-if="state.finished && view?.endReason"> · {{ view.endReason }}</span></p>

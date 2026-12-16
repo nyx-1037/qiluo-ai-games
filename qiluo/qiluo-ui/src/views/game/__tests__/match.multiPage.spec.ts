@@ -4,6 +4,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { defineComponent, h, nextTick, reactive } from 'vue'
 import { flushPromises, mount, type VueWrapper } from '@vue/test-utils'
 import { createMemoryHistory, createRouter, RouterView } from 'vue-router'
+import { createPinia, setActivePinia } from 'pinia'
 import PlayPage from '../play/index.vue'
 import { useUserStore } from '@/stores/user'
 import type { GameCatalog, GameMatch } from '@/types/game'
@@ -51,6 +52,7 @@ async function screen(path = '/game/play/page-multi') {
   return { wrapper, router }
 }
 beforeEach(() => {
+  setActivePinia(createPinia())
   vi.resetAllMocks()
   useUserStore().token = crypto.randomUUID()
   vi.spyOn(document, 'hidden', 'get').mockReturnValue(false)
@@ -93,9 +95,8 @@ describe('多人对局页', () => {
     // 回大厅与再匹配都带游戏频道，查看回放保留对局号。
     expect(wrapper.findAll('a').map((link) => link.attributes('href'))).toContain('/game/lobby?game=GOMOKU')
     expect(wrapper.findAll('a').map((link) => link.attributes('href'))).toContain('/game/history?replay=page-multi')
-    const overlay = document.querySelector('.ql-result-overlay')
-    expect(overlay?.textContent).toContain('回大厅再匹配')
-    expect(overlay?.querySelector('canvas')).toBeNull()
+    const overlay = document.querySelector('.ql-result-fx')
+    expect(overlay).toBeNull()
   })
 
   it('对手离线倒计时以服务端 offlineSince 为锚点，刷新后不回退', async () => {

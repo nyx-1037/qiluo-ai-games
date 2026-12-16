@@ -1,11 +1,13 @@
 <script setup lang="ts">
 import type { AdventureMatch } from '@/types/adventure'
+import ModelActivity from './ModelActivity.vue'
 /** 只展示服务端已公开的行囊与地图，不推导未发现地点、谜底或关系。 */
-defineProps<{ match: AdventureMatch }>()
+defineProps<{ match: AdventureMatch; reducedMotion?: boolean; debug?: boolean; debugTarget?: HTMLElement | string }>()
 </script>
 
 <template>
   <aside class="adventure-journal" aria-label="冒险手记">
+    <model-activity :job="match.job" :narrative="match.latestContent" :reduced-motion="reducedMotion" :debug="debug" :debug-target="debugTarget" />
     <section class="adventure-panel">
       <span class="adventure-kicker">TRAVELER / 旅人</span>
       <h2>{{ match.hero.name }}</h2>

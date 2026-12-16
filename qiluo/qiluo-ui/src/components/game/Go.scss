@@ -1,82 +1,224 @@
-// 围棋语义色全部继承站点主题；SVG 颜色只通过类名消费变量，不出现任何颜色字面量。
 .ql-go {
-  --go-face: var(--ql-game-board, var(--ql-bg));
-  --go-line: var(--ql-game-line, var(--ql-border));
-  --go-black: var(--ql-game-black, var(--ql-text));
-  --go-white: var(--ql-game-white, var(--ql-bg));
-  --go-soft: var(--ql-game-soft, var(--ql-bg-muted));
-  --go-alert: var(--ql-game-red, var(--ql-danger));
-  width: 100%; max-width: 640px; min-width: 0; margin: 0 auto;
-  color: var(--ql-text); font-size: 13px; line-height: 1.6;
-
-  *, *::before, *::after { box-sizing: border-box; }
-  p { margin: 0; overflow-wrap: anywhere; }
-  button { font: inherit; touch-action: manipulation; }
-  button:focus-visible { outline: 2px solid var(--ql-ring); outline-offset: 2px; }
-
-  .go-caption > div { display: flex; flex-wrap: wrap; align-items: baseline; gap: 12px; }
-  .go-caption strong { color: var(--ql-text); font-size: 16px; font-weight: 600; letter-spacing: 1px; }
-  .go-status { border-left: 3px solid var(--ql-primary); background: var(--go-soft); border-radius: 4px; padding: 9px 12px; }
-
-  // 棋盘随容器缩放；窄屏由横向滚动保证每个交点仍有 28px 等效热区。
-  .go-scroll { overflow-x: auto; overflow-y: hidden; overscroll-behavior-x: contain; scrollbar-width: thin; padding-bottom: 4px; }
-  .go-surface { position: relative; width: 100%; aspect-ratio: 1; }
-  .go-svg { display: block; width: 100%; height: 100%; }
-  .go-face { fill: var(--go-face); stroke: var(--go-line); stroke-width: 1; }
-  .go-lines path { fill: none; stroke: var(--go-line); stroke-width: 1.1; }
-  .go-hoshi circle { fill: var(--go-line); }
-  .go-coords text { fill: var(--ql-text-secondary); font: 11px 'JetBrains Mono', monospace; text-anchor: middle; }
-
-  // 棋子：渐变停靠点与投影都引用主题变量，深浅模式自动适配。
-  .go-shadow { fill: var(--go-line); opacity: .55; }
-  .go-stone { stroke-width: .8; }
-  .go-stone.black { stroke: var(--go-black); }
-  .go-stone.white { stroke: var(--go-line); }
-  .go-stop.go-black-hi { stop-color: color-mix(in srgb, var(--go-black) 55%, var(--go-white)); }
-  .go-stop.go-black-mid, .go-stop.go-black-lo { stop-color: var(--go-black); }
-  .go-stop.go-white-hi { stop-color: var(--go-white); }
-  .go-stop.go-white-mid { stop-color: color-mix(in srgb, var(--go-white) 86%, var(--go-line)); }
-  .go-stop.go-white-lo { stop-color: color-mix(in srgb, var(--go-white) 62%, var(--go-line)); }
-  .go-stone.go-animate { animation: go-stone-in .16s ease-out; transform-box: fill-box; transform-origin: center; }
-
-  .go-last { fill: var(--ql-primary); stroke: var(--go-white); stroke-width: 1.5; }
-  .go-last.go-animate { animation: go-last-pulse .8s ease-out; transform-box: fill-box; transform-origin: center; }
-  .go-ko { fill: none; stroke: var(--go-alert); stroke-width: 2; stroke-dasharray: 4 3; }
-  .go-legal { fill: var(--ql-primary); fill-opacity: .78; }
-  .go-territory { opacity: .9; }
-  .go-territory.black { fill: var(--go-black); stroke: var(--go-white); stroke-width: .8; }
-  .go-territory.white { fill: var(--go-white); stroke: var(--go-black); stroke-width: .8; }
-
-  .go-hit-grid { position: absolute; display: grid; }
-  .go-point { padding: 0; border: 0; background: none; min-width: 0; min-height: 0; border-radius: 50%; cursor: pointer; }
-  .go-point[aria-disabled='true'] { cursor: default; }
-  .go-point:focus-visible { outline-offset: -2px; }
-
-  // 状态信息只来自公开快照；窄屏下换行，不截断棋谱。
-  .go-meta { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 14px; margin-top: 12px; padding-top: 8px; border-top: 1px solid var(--ql-border); color: var(--ql-text-secondary); font-size: 12px; }
-  .go-meta strong { color: var(--ql-text); font-family: 'JetBrains Mono', monospace; }
-  .go-notation { overflow-wrap: anywhere; }
-  .go-score { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 16px; margin-top: 8px; padding: 8px 10px; border: 1px solid var(--ql-border); border-radius: 8px; background: var(--go-soft); font-size: 12px; }
-  .go-score strong { font-size: 15px; }
-  .go-result { font-weight: 600; }
-  .go-feedback { margin-top: 8px; padding: 6px 10px; border: 1px solid var(--go-alert); border-radius: 6px; color: var(--go-alert); font-size: 12px; }
-
-  .go-controls { gap: 12px; }
-  .go-controls .ql-actions { margin-left: auto; }
-  .go-hint { min-width: 0; overflow-wrap: anywhere; }
-  .go-hint strong { display: block; font-size: 12px; }
-  .go-hint .ql-muted { font-size: 11px; }
-  .go-button { min-height: 44px; padding: 8px 14px; border: 1px solid var(--ql-border); border-radius: 6px; background: var(--ql-bg); color: var(--ql-text); cursor: pointer; transition: border-color .14s, background-color .14s; }
-  .go-button:hover:not(:disabled) { border-color: var(--ql-primary); background: var(--go-soft); }
-  .go-button:disabled { cursor: not-allowed; opacity: .55; }
-  .go-danger { color: var(--go-alert); }
-  .go-resign { width: 100%; padding: 12px; border: 1px solid var(--go-alert); border-radius: 6px; background: var(--ql-bg); }
-  .go-resign .ql-actions { margin-top: 10px; justify-content: flex-end; }
+  container: ql-go / inline-size;
+  min-width: 0;
+  max-width: 820px;
+  margin: 0 auto;
 }
 
-@keyframes go-stone-in { from { transform: scale(1.18); opacity: .4; } to { transform: scale(1); opacity: 1; } }
-@keyframes go-last-pulse { from { transform: scale(1.8); opacity: 0; } to { transform: scale(1); opacity: 1; } }
-.ql-go.go-reduced-motion *, .ql-go.go-reduced-motion *::before, .ql-go.go-reduced-motion *::after { animation: none !important; transition: none !important; }
-@media (prefers-reduced-motion: reduce) {
-  .ql-go * { animation: none !important; transition: none !important; }
+.ql-go-caption { align-items: flex-start; }
+.ql-go-caption strong { font-size: 14px; }
+.ql-go-caption span { display: block; color: var(--ql-text-secondary); font-size: 11px; }
+
+.ql-go-stage {
+  display: grid;
+  grid-template-columns: 54px minmax(0, 1fr) 54px;
+  gap: 10px;
+  align-items: start;
+}
+
+.ql-go-scroll {
+  overflow-x: auto;
+  overflow-y: hidden;
+  overscroll-behavior-x: contain;
+  padding: 2px 2px 8px;
+  scrollbar-width: thin;
+}
+
+.ql-go-frame {
+  position: relative;
+  width: 100%;
+  padding: 12px 12px 22px;
+  border: 1px solid var(--bt-edge);
+  border-radius: var(--ql-game-radius-lg, 14px);
+}
+
+.ql-go--19 .ql-go-frame { min-width: 560px; }
+.ql-go--19.is-zoomed .ql-go-frame { min-width: 760px; }
+.ql-go--13 .ql-go-frame { min-width: 440px; }
+
+.ql-go-surface {
+  position: relative;
+  width: 100%;
+  aspect-ratio: 1;
+  overflow: hidden;
+  border-radius: var(--ql-game-radius, 8px);
+  background:
+    // 几何星图：同心圆环替代木纹，让盘面保持安静并突出棋子。
+    radial-gradient(circle at 50% 50%, transparent 0 26%, color-mix(in srgb, var(--bt-line) 9%, transparent) 26% 26.5%, transparent 26.5% 44%, color-mix(in srgb, var(--bt-line) 7%, transparent) 44% 44.4%, transparent 44.4%),
+    radial-gradient(circle at 50% 42%, color-mix(in srgb, var(--bt-accent) 10%, transparent), transparent 70%),
+    var(--bt-face-tinted, var(--bt-face));
+  box-shadow:
+    inset 0 0 0 1px color-mix(in srgb, var(--bt-edge) 55%, transparent),
+    inset 0 2px 10px var(--bt-inset);
+}
+
+.ql-go-svg { display: block; width: 100%; height: 100%; }
+.ql-go-lines path { stroke: color-mix(in srgb, var(--bt-line) 82%, transparent); stroke-width: 1; }
+.ql-go-hoshi circle { fill: color-mix(in srgb, var(--bt-line) 88%, transparent); }
+.ql-go-coords text { fill: var(--ql-text-secondary); font: 8px 'JetBrains Mono', monospace; text-anchor: middle; }
+
+.ql-go-grid { position: absolute; display: grid; }
+.ql-go-point {
+  position: relative;
+  display: grid;
+  place-items: center;
+  min-width: 0;
+  min-height: 0;
+  padding: 0;
+  border: 0;
+  background: none;
+  cursor: pointer;
+  touch-action: manipulation;
+}
+.ql-go-point[aria-disabled="true"] { cursor: default; }
+.ql-go-point:focus-visible { outline-offset: -2px !important; }
+
+.ql-go-stone {
+  position: absolute;
+  inset: 8%;
+  display: grid;
+  place-items: center;
+  border: 1px solid var(--ql-game-line);
+  border-radius: 50%;
+  animation: go-stone-in .16s ease-out;
+}
+.ql-go-stone.black {
+  background: radial-gradient(circle at 34% 28%, color-mix(in srgb, var(--bt-black) 55%, #fff), var(--bt-black) 58%, color-mix(in srgb, var(--bt-black) 68%, #000));
+  border-color: color-mix(in srgb, var(--bt-black) 70%, #000);
+  box-shadow: 0 2px 3px var(--bt-shadow), inset 0 -2px 4px color-mix(in srgb, var(--bt-black) 60%, #000), inset 0 1px 2px rgb(255 255 255 / .18);
+}
+.ql-go-stone.white {
+  background: radial-gradient(circle at 34% 28%, #fff, color-mix(in srgb, var(--bt-white) 92%, #fff) 58%, color-mix(in srgb, var(--bt-white) 76%, #94a3b8));
+  border-color: var(--bt-line);
+  box-shadow: 0 2px 3px var(--bt-shadow), inset 0 -2px 4px rgb(100 116 139 / .3), inset 0 1px 2px #fff;
+}
+.ql-go-stone.preview { opacity: .45; animation: none; }
+.ql-go-stone.is-vanishing { animation: go-capture-out .18s ease-in forwards; }
+
+.ql-go-last {
+  width: 22%;
+  height: 22%;
+  border: 1px solid var(--ql-bg);
+  border-radius: 50%;
+  background: var(--ql-primary);
+  animation: go-last-pulse .8s ease-out;
+}
+
+.ql-go-legal {
+  width: 12%;
+  height: 12%;
+  border-radius: 50%;
+  background: color-mix(in srgb, var(--ql-primary) 70%, transparent);
+}
+
+.ql-go-ko {
+  width: 26%;
+  height: 26%;
+  border: 2px solid var(--ql-danger);
+  border-radius: 50%;
+  opacity: .8;
+}
+
+.ql-go-territory { width: 16%; height: 16%; border-radius: 1px; opacity: .7; }
+.ql-go-territory.black { background: var(--ql-game-black); }
+.ql-go-territory.white { background: var(--ql-game-white); border: 1px solid var(--ql-game-line); }
+
+.ql-go-tray {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 5px;
+  padding-top: 14px;
+  color: var(--ql-text-secondary);
+  font-size: 11px;
+}
+.ql-go-tray .mono { color: var(--ql-text); font-size: 16px; }
+.ql-go-tray-label { font-size: 10px; letter-spacing: .08em; }
+.ql-go-bowl { width: 46px; height: 46px; }
+
+.ql-go-meta {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 14px;
+  margin-top: 12px;
+  padding-top: 8px;
+  border-top: 1px solid var(--ql-border);
+  color: var(--ql-text-secondary);
+  font-size: 11px;
+}
+.ql-go-meta strong { color: var(--ql-text); }
+.ql-go-score {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 16px;
+  margin-top: 8px;
+  padding: 8px 10px;
+  border: 1px solid var(--ql-border);
+  border-radius: 8px;
+  background: var(--ql-game-soft);
+  font-size: 12px;
+}
+.ql-go-score strong { font-size: 15px; }
+
+.ql-go-note { min-height: 18px; margin-top: 4px; color: var(--ql-danger); font-size: 11px; }
+.ql-go-hint strong { display: block; font-size: 12px; }
+.ql-go-hint .ql-muted { margin-top: 2px; font-size: 11px; }
+
+.ql-go-controls { gap: 8px; }
+.ql-go-preview { flex: 1 1 240px; }
+.ql-go-preview .ql-point-loupe { flex: 0 0 64px; }
+@container ql-go (max-width: 500px) {
+  .ql-go-preview .ql-point-loupe { display: none; }
+}
+.ql-go-resign {
+  margin-top: 8px;
+  padding: 10px 12px;
+  border: 1px solid var(--ql-danger);
+  border-radius: 8px;
+  background: color-mix(in srgb, var(--ql-danger) 8%, var(--ql-bg));
+}
+.ql-go-resign p { margin-bottom: 8px; font-size: 12px; }
+
+.ql-go-corner {
+  position: absolute;
+  width: 22px;
+  height: 22px;
+  border: 2px solid color-mix(in srgb, var(--bt-geo, var(--bt-metal)) 62%, transparent);
+  pointer-events: none;
+}
+.ql-go-corner--tl { left: 4px; top: 4px; border-right-width: 0; border-bottom-width: 0; border-top-left-radius: 12px; }
+.ql-go-corner--tr { right: 4px; top: 4px; border-left-width: 0; border-bottom-width: 0; border-top-right-radius: 12px; }
+.ql-go-corner--bl { left: 4px; bottom: 4px; border-right-width: 0; border-top-width: 0; border-bottom-left-radius: 12px; }
+.ql-go-corner--br { right: 4px; bottom: 4px; border-left-width: 0; border-top-width: 0; border-bottom-right-radius: 12px; }
+
+.ql-go-stud { position: absolute; pointer-events: none; }
+.ql-go-stud--tl { left: 8px; top: 8px; }
+.ql-go-stud--tr { right: 8px; top: 8px; }
+.ql-go-stud--bl { left: 8px; bottom: 8px; }
+.ql-go-stud--br { right: 8px; bottom: 8px; }
+.ql-go-plaque { position: absolute; left: 50%; bottom: 5px; transform: translateX(-50%); }
+
+.ql-go.is-reduced .ql-go-stone,
+.ql-go.is-reduced .ql-go-last,
+.ql-go.is-reduced .ql-go-stone.is-vanishing { animation: none !important; }
+
+@container ql-go (max-width: 620px) {
+  .ql-go-stage { grid-template-columns: minmax(0, 1fr); }
+  .ql-go-tray { flex-direction: row; justify-content: flex-start; padding-top: 0; }
+  .ql-go-tray--white { justify-content: flex-end; }
+  .ql-go-bowl { width: 36px; height: 36px; }
+}
+
+@keyframes go-stone-in {
+  from { transform: scale(1.18); opacity: .4; }
+  to { transform: scale(1); opacity: 1; }
+}
+@keyframes go-capture-out {
+  to { transform: scale(.2); opacity: 0; }
+}
+@keyframes go-last-pulse {
+  0% { transform: scale(1.8); opacity: 0; }
+  100% { transform: scale(1); opacity: 1; }
 }

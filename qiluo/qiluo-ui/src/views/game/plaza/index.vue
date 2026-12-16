@@ -9,7 +9,7 @@ import GameArtwork from '@/components/game/GameArtwork.vue'
 import AdventureArtwork from '@/components/game/AdventureArtwork.vue'
 import MonopolyCity from '@/components/game/MonopolyCity.vue'
 import GameFeedback from '@/components/game/GameFeedback.vue'
-import IsoScape from '@/components/game/IsoScape.vue'
+import GeoScape from '@/components/game/GeoScape.vue'
 import { useMatchSession } from '@/composables/useMatchSession'
 import { dateLabel, isMock, matchPlayPath, useDebouncedQuery, useGamePage } from '../support'
 import '@/styles/game.scss'
@@ -39,7 +39,7 @@ const { loading, error, reload } = useGamePage(async (signal) => {
 <template>
   <main class="ql-game-page">
     <header class="ql-page-heading"><div><div class="ql-eyebrow">QILUO / PLAY</div><h1>游戏广场 <n-tag v-if="isMock" size="small" type="warning">模拟环境</n-tag></h1><p>选一款经典，和你的 AI 搭档认真玩一局。</p></div><nav class="ql-actions" aria-label="游戏导航"><router-link class="ql-link-button" to="/game/lobby">联机大厅</router-link><router-link class="ql-link-button" to="/game/leaderboard">排行榜</router-link><router-link class="ql-link-button" to="/game/agents">个人智能体</router-link><router-link class="ql-link-button" to="/game/history">对局记录 ↗</router-link></nav></header>
-    <section class="ql-plaza-intro ql-panel" style="position: relative; overflow: hidden"><iso-scape class="ql-plaza-iso" style="opacity: .4" /><div style="position: relative; z-index: 1"><span class="ql-eyebrow">YOUR NEXT MOVE</span><h2>让每一步，都有点不一样。</h2><p>落子、出牌、起飞、经营海湾，或走进你定义的故事世界，由你开场。</p></div><div class="ql-intro-note" style="position: relative; z-index: 1"><span class="ql-status-dot" /><div><strong>{{ models.filter(model => model.enabled).length ? `${models.filter(model => model.enabled).length} 个模型可选` : '本地策略随时就绪' }}</strong><p>棋类可本地接管；冒险可选择内置剧本模式</p></div></div></section>
+    <section class="ql-plaza-intro ql-panel"><geo-scape variant="plaza" /><div class="ql-plaza-copy"><span class="ql-eyebrow">YOUR NEXT MOVE</span><h2>让每一步，都有点不一样。</h2><p>落子、出牌、起飞、经营海湾，或走进你定义的故事世界，由你开场。</p></div><div class="ql-intro-note"><span class="ql-status-dot" /><div><strong>{{ models.filter(model => model.enabled).length ? `${models.filter(model => model.enabled).length} 个模型可选` : '本地策略随时就绪' }}</strong><p>棋类可本地接管；冒险可选择内置剧本模式</p></div></div></section>
     <n-alert v-if="sessionError" type="warning" :show-icon="false" class="ql-feedback" role="status">进行中的对局暂时无法读取。<n-button text @click="reloadSessions">重试</n-button></n-alert>
     <section v-if="sessions.length" class="ql-resume ql-panel" aria-label="继续对局"><div><span class="ql-eyebrow">未完待续</span><h3>{{ sessions.length }} 场对局等待你回来</h3></div><div class="ql-resume-list"><router-link v-for="session in sessions" :key="session.matchId" :to="matchPlayPath({ gameType: session.gameType, id: session.matchId })" class="ql-resume-item"><strong>{{ sessionTitle(session) }}</strong><span>{{ sessionState(session) }}</span><span>{{ dateLabel(session.updatedAt) }}</span><span>继续 →</span></router-link></div></section>
     <div class="ql-section-heading"><h2>全部游戏 <span class="ql-count">{{ games.length }}</span></h2><n-input v-model:value="search" clearable placeholder="搜索游戏" aria-label="搜索游戏" class="ql-search" /></div>
