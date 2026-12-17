@@ -4,9 +4,9 @@
 --       + 18 张 game_* 游戏表（含文字冒险正文、联机房间/匹配/参与者、天梯统计/流水、好友关系/申请/房间邀请）。
 -- 数据：admin 账号（admin/admin123）、角色（admin/common/game_player）、全部菜单及游戏空间子菜单与按钮、
 --       角色-菜单授权、字典、种子公告、对象存储配置、sys_config（含 12 个游戏相关键与 sys.site.* 站点名）。
--- 等价性：最终结构与数据等价于「旧 qiluo.sql → upgrade_ai_game.sql → upgrade_adventure.sql → upgrade_lobby.sql → upgrade_friends.sql」；
---       game_ai_job 已直接建成升级后的最终形态（含 kind/request_key、seat 可空、uk_job_request）；
---       game_player 角色创建但不自动分配给任何用户；已有库升级请按上述顺序执行四个 upgrade 脚本。
+-- 说明：本文件是唯一数据库脚本，已合并全部游戏子系统表结构、菜单、授权、配置与初始化数据；
+--       game_ai_job 直接采用最终形态（含 kind/request_key、seat 可空、uk_job_request）；
+--       game_player 角色创建但不自动分配给任何用户；全新空库执行本脚本即可完成安装。
 -- 注意：本脚本含 DROP TABLE，仅用于全新空库安装，严禁在已有数据的库上重跑（会清空全部数据）。
 -- 拆除：部门/岗位/定时任务/代码生成；内置：RBAC 与动态菜单、通知公告（含已读跟踪）、
 --       文件上传与对象存储、分层限流、数据清理、数据大屏菜单、AI 游戏子系统与好友系统
@@ -577,7 +577,7 @@ create table sys_rate_limit_log (
 ) engine=innodb auto_increment=100 comment = '限流日志表';
 
 -- ----------------------------
--- 16、AI 游戏子系统表（18 张；直接建成 upgrade_ai_game → upgrade_adventure → upgrade_lobby → upgrade_friends 之后的最终结构）
+-- 16、AI 游戏子系统表（18 张；包含全部游戏、冒险、联机、天梯统计与好友系统最终结构）
 -- 说明：game_ai_job 已含 kind/request_key，seat 可空，并含 uk_job_request；game_player 角色、游戏菜单与配置见第 17 节。
 -- ----------------------------
 drop table if exists game_model_config;
@@ -849,7 +849,7 @@ create table game_room_invite (
 
 -- ----------------------------
 -- 17、AI 游戏子系统初始化数据：角色 / 菜单 / 角色菜单授权 / 配置 / 站点名
--- 说明：等价于 upgrade_ai_game.sql + upgrade_adventure.sql + upgrade_lobby.sql + upgrade_friends.sql 的数据部分；
+-- 说明：包含游戏空间全部子菜单、智能体按钮、游戏模型/监控菜单、game_player 授权与 12 个配置键；
 --       父级菜单一律用内联派生表反查（不写死 menu_id）；game_player 不自动分配给任何用户。
 -- ----------------------------
 insert into sys_role(role_name, role_key, role_sort, menu_check_strictly, status, del_flag, create_by, create_time, remark)
@@ -934,7 +934,7 @@ where r.role_key = 'game_player'
   and (m.menu_id = p.parent_id or m.parent_id = p.parent_id)
   and not exists (select 1 from sys_role_menu rm where rm.role_id = r.role_id and rm.menu_id = m.menu_id);
 
--- 12 个游戏相关配置键（3 个来自 upgrade_ai_game，9 个来自 upgrade_lobby；键存在即跳过，不写死 config_id）
+-- 12 个游戏相关配置键（键存在即跳过，不写死 config_id）
 insert into sys_config(config_name, config_key, config_value, config_type, create_by, create_time, remark)
 select n.title, n.k, n.v, 'Y', 'admin', sysdate(), n.title from (
   select '游戏AI额度' title, 'sys.game.quota' k, '{"dailyCalls":1000,"dailyTokens":1000000,"rpm":30,"concurrency":1}' v
@@ -952,7 +952,7 @@ select n.title, n.k, n.v, 'Y', 'admin', sysdate(), n.title from (
 ) n
 where not exists (select 1 from sys_config c where c.config_key = n.k);
 
--- 站点名更新为“七洛AI游戏”（对应 upgrade_ai_game.sql 末尾的 UPDATE）
+-- 站点名更新为“七洛AI游戏”
 update sys_config set config_value = '七洛AI游戏', update_time = sysdate()
  where config_key in ('sys.site.name', 'sys.site.title')
    and config_value in ('七洛管理系统', '七洛管理系统框架');
