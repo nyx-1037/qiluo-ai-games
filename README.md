@@ -44,19 +44,19 @@ cd qiluo && mvn package && java -jar qiluo-admin/target/qiluo-admin.jar
 # 4. 启动前端（另开终端，访问 http://localhost:5173）
 cd qiluo-ui && npm i && npm run dev
 
-# 或仅启动本地模拟模式（无需后端 / 数据库 / 模型，账号 mock-player / mock-admin，密码 mock123）
+# 或仅启动本地模拟模式（无需后端 / 数据库 / 模型，演示账号 mock-player / mock-admin，登录页已预填演示密码）
 cd qiluo-ui && npm run dev:mock
 ```
 
-默认管理员账号 `admin / admin123`（仅用于初始环境，首次登录后请立即修改密码）；普通用户需由管理员分配 `game_player` 角色。完整环境变量、模型出站与凭证配置、模型管理说明见 [qiluo/README.md](qiluo/README.md)。
+默认管理员账号为 `admin`（初始密码由 `qiluo/sql/qiluo.sql` 初始化，仅用于初始环境，首次登录后请立即修改密码）；普通用户需由管理员分配 `game_player` 角色。完整环境变量、模型出站与凭证配置、模型管理说明见 [qiluo/README.md](qiluo/README.md)。
 
 ## 文档与资源
 
 - [完整说明（qiluo/README.md）](qiluo/README.md)：功能细节、规则版本、模块结构、部署、测试、已知限制与扩展指引
 - [数据库初始化脚本（sql/qiluo.sql）](qiluo/sql/qiluo.sql)：33 张表（15 张 `sys_*` + 18 张 `game_*`）、全部菜单、`game_player` 授权与 12 个游戏配置键
 - [游戏接口契约（sql/game-openapi.yaml）](qiluo/sql/game-openapi.yaml)
-- [开源许可证（MIT）](qiluo/LICENSE)
+- [开源许可证（MIT）](LICENSE)
 
 ## 许可证
 
-本项目基于 MIT License 开源。
+本项目基于 [MIT License](LICENSE) 开源，版权归 nyx-1037/qiluo 所有。
